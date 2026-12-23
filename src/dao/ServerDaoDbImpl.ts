@@ -101,6 +101,7 @@ export class ServerDaoDbImpl implements ServerDao {
       name: entity.name,
       type: entity.type,
       description: entity.description,
+      displayName: entity.displayName,
       tags: entity.tags,
       repositoryUrl: entity.repositoryUrl,
       documentationUrl: entity.documentationUrl,
@@ -163,6 +164,7 @@ export class ServerDaoDbImpl implements ServerDao {
 
     assignNullable('type');
     assignNullable('description');
+    assignNullable('displayName');
     assignNullable('tags');
     assignNullable('repositoryUrl');
     assignNullable('documentationUrl');
@@ -327,6 +329,7 @@ export class ServerDaoDbImpl implements ServerDao {
     name: string;
     type?: string;
     description?: string;
+    displayName?: string;
     tags?: string[];
     repositoryUrl?: string;
     documentationUrl?: string;
@@ -374,6 +377,7 @@ export class ServerDaoDbImpl implements ServerDao {
       name: server.name,
       type: server.type as 'stdio' | 'sse' | 'streamable-http' | 'openapi' | 'graphql' | undefined,
       description: server.description,
+      displayName: server.displayName ?? undefined,
       tags: readStoredServerTags(server.name, server.tags),
       repositoryUrl: readStoredMetadataUrl(server.name, 'repositoryUrl', server.repositoryUrl),
       documentationUrl: readStoredMetadataUrl(

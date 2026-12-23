@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, RefreshCw, Search, Upload, FileCode, AlertCircle, X } from 'lucide-react';
+import { Plus, RefreshCw, Search, Upload, FileCode, AlertCircle, X, Sparkles } from 'lucide-react';
 import { Server } from '@/types';
 import ServerCard from '@/components/ServerCard';
 import AddServerForm from '@/components/AddServerForm';
@@ -9,6 +9,7 @@ import EditServerForm from '@/components/EditServerForm';
 import type { ServerFormTab } from '@/utils/serverFormUi';
 import McpbUploadForm from '@/components/McpbUploadForm';
 import JSONImportForm from '@/components/JSONImportForm';
+import QuickPasteModal from '@/components/QuickPasteModal';
 import Pagination from '@/components/ui/Pagination';
 import { Select } from '@/components/ui/Select';
 import { useServerData } from '@/hooks/useServerData';
@@ -73,6 +74,7 @@ const ServersPage: React.FC = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [showMcpbUpload, setShowMcpbUpload] = useState(false);
   const [showJsonImport, setShowJsonImport] = useState(false);
+  const [showQuickPaste, setShowQuickPaste] = useState(false);
   const [filter, setFilter] = useState<ServerFilter>('all');
   const [search, setSearch] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
@@ -234,6 +236,9 @@ const ServersPage: React.FC = () => {
         <div className="flex flex-wrap gap-2">
           <button className="hub-btn" onClick={() => navigate('/market')}>
             <Plus size={13} /> {t('nav.market')}
+          </button>
+          <button className="hub-btn primary" onClick={() => setShowQuickPaste(true)}>
+            <Sparkles size={13} /> 智能粘贴
           </button>
           <button className="hub-btn" onClick={() => setShowJsonImport(true)}>
             <FileCode size={13} /> {t('jsonImport.button')}
@@ -456,6 +461,13 @@ const ServersPage: React.FC = () => {
             triggerRefresh();
           }}
           onCancel={() => setShowMcpbUpload(false)}
+        />
+      )}
+      {showQuickPaste && (
+        <QuickPasteModal
+          existingNames={allServers.map((server) => server.name)}
+          onSuccess={triggerRefresh}
+          onCancel={() => setShowQuickPaste(false)}
         />
       )}
       {showJsonImport && (

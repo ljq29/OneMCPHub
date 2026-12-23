@@ -996,14 +996,20 @@ export const updateServerInfoVisibility = (
 
 type ServerInfoMetadata = Pick<
   ServerConfig,
-  'tags' | 'description' | 'repositoryUrl' | 'documentationUrl'
+  'tags' | 'description' | 'repositoryUrl' | 'documentationUrl' | 'displayName'
 >;
 
 // Hot-update runtime metadata; an undefined field is removed so cleared values do not linger.
 // Returns a copy so a config object shared with the DAO is never mutated.
 const withServerMetadata = (config: ServerConfig, metadata: ServerInfoMetadata): ServerConfig => {
   const next: Record<string, unknown> = { ...config };
-  for (const key of ['tags', 'description', 'repositoryUrl', 'documentationUrl'] as const) {
+  for (const key of [
+    'tags',
+    'description',
+    'repositoryUrl',
+    'documentationUrl',
+    'displayName',
+  ] as const) {
     if (metadata[key] === undefined) {
       delete next[key];
     } else {
@@ -1030,6 +1036,7 @@ const withoutReadOnlyMetadata = (config: ServerConfig | undefined): ServerConfig
     tags: _tags,
     repositoryUrl: _repositoryUrl,
     documentationUrl: _documentationUrl,
+    displayName: _displayName,
     tools,
     ...rest
   } = config;
@@ -3186,6 +3193,7 @@ const initializeClientsForPass = async (
           existingServer.config = withServerMetadata(existingServer.config, {
             tags: expandedConf.tags,
             description: expandedConf.description,
+            displayName: expandedConf.displayName,
             repositoryUrl: expandedConf.repositoryUrl,
             documentationUrl: expandedConf.documentationUrl,
           });
@@ -4212,6 +4220,7 @@ export const getServersInfo = async (
               : undefined,
           config:
             resolvedType ||
+            serverConfig?.displayName ||
             serverConfig?.description ||
             serverConfig?.tags?.length ||
             serverConfig?.repositoryUrl ||
@@ -4227,6 +4236,7 @@ export const getServersInfo = async (
                   ...(hasPersonalOAuth(serverConfig)
                     ? { oauth: { identityMode: 'personal' as const } }
                     : {}),
+                  ...(serverConfig?.displayName ? { displayName: serverConfig.displayName } : {}),
                   ...(serverConfig?.description ? { description: serverConfig.description } : {}),
                   ...(serverConfig?.tags?.length ? { tags: [...serverConfig.tags] } : {}),
                   ...(serverConfig?.repositoryUrl

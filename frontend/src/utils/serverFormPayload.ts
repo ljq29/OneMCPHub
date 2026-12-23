@@ -333,6 +333,7 @@ export const buildServerPayload = ({
 
   const config: Partial<ServerConfig> = {
     type: serverType,
+    displayName: formData.displayName?.trim() || '',
     description,
     tags: normalizeTags(formData.tags),
     // Optional metadata links (#1495). The backend validates the URL shape, so an

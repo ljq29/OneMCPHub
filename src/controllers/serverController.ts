@@ -101,7 +101,10 @@ import {
   isStdioServerConfig,
   ServerConfigValidationError,
 } from '../utils/serverConfigValidation.js';
-import { validateServerName } from '../utils/serverNameValidation.js';
+import {
+  generateServerNameFromDisplayName,
+  validateServerName,
+} from '../utils/serverNameValidation.js';
 import { isSkillImportProxy } from '../services/proxy.js';
 import {
   DEFAULT_BINARY_PAYLOAD_MAX_TOKENS,
@@ -123,6 +126,7 @@ const SERVER_AUDIT_FIELDS = new Set([
   'passthroughHeaders',
   'enabled',
   'description',
+  'displayName',
   'tags',
   'repositoryUrl',
   'documentationUrl',
@@ -729,10 +733,40 @@ export const previewGraphQLToolStatsHandler = async (
   }
 };
 
+const listExistingServerNames = async (): Promise<string[]> => {
+  try {
+    const dao = getServerDao();
+    if (!dao || typeof dao.findAll !== 'function') return [];
+    const all = await dao.findAll();
+    if (!Array.isArray(all)) return [];
+    return all
+      .map((s) => s?.name)
+      .filter((name): name is string => typeof name === 'string' && name.length > 0);
+  } catch {
+    return [];
+  }
+};
+
 export const createServer = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { name, config } = req.body as AddServerRequest;
-    const nameValidation = validateServerName(name);
+    const { config } = req.body as AddServerRequest;
+    let { name } = req.body as AddServerRequest;
+    if (!config || typeof config !== 'object') {
+      res.status(400).json({
+        success: false,
+        message: 'Server configuration is required',
+      });
+      return;
+    }
+    let nameValidation = validateServerName(name);
+    if (!nameValidation.valid && (!name || !String(name).trim())) {
+      const displayName = typeof config.displayName === 'string' ? config.displayName.trim() : '';
+      if (displayName) {
+        const existingNames = await listExistingServerNames();
+        name = generateServerNameFromDisplayName(displayName, existingNames);
+        nameValidation = validateServerName(name);
+      }
+    }
     if (!nameValidation.valid) {
       res.status(400).json({
         success: false,
@@ -906,11 +940,20 @@ export const batchCreateServers = async (req: Request, res: Response): Promise<v
     }
 
     // Helper function to validate a single server configuration
+    const batchUsedNames = new Set(await listExistingServerNames());
     const validateServerConfig = (
       name: string,
       config: ServerConfig,
     ): { valid: boolean; message?: string; normalizedName?: string } => {
-      const nameValidation = validateServerName(name);
+      let candidateName = name;
+      let nameValidation = validateServerName(candidateName);
+      if (!nameValidation.valid && (!candidateName || !String(candidateName).trim()) && config && typeof config === 'object') {
+        const displayName = typeof config.displayName === 'string' ? config.displayName.trim() : '';
+        if (displayName) {
+          candidateName = generateServerNameFromDisplayName(displayName, batchUsedNames);
+          nameValidation = validateServerName(candidateName);
+        }
+      }
       if (!nameValidation.valid) {
         return { valid: false, message: nameValidation.message };
       }
@@ -1018,6 +1061,9 @@ export const batchCreateServers = async (req: Request, res: Response): Promise<v
         )
           throw error;
         validation = { valid: false, message: error.message };
+      }
+      if (validation.valid && validation.normalizedName) {
+        batchUsedNames.add(validation.normalizedName);
       }
       if (!validation.valid) {
         results.push({
@@ -1559,6 +1605,7 @@ const updateServerConfig = async (req: Request, res: Response): Promise<void> =>
             : nextDescription;
         const metadata = {
           tags: normalizedConfig.tags,
+          displayName: normalizedConfig.displayName,
           // Preserve an env-expanded runtime description when description was not edited so replica reconciliation stays identical.
           description:
             !descriptionChanged && nextDescription !== undefined && runtimeDescription !== undefined

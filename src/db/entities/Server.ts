@@ -25,6 +25,9 @@ export class Server {
   @Column({ type: 'text', nullable: true })
   description?: string;
 
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  displayName?: string;
+
   @Column({ type: 'text', nullable: true, transformer: emptySafeJsonTransformer })
   tags?: string[];
 

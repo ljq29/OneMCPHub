@@ -126,6 +126,7 @@ describe('buildServerPayload', () => {
       config: {
         type: 'openapi',
         description: '',
+        displayName: '',
         tags: [],
         visibility: 'private',
         options: {},

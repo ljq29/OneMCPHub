@@ -126,7 +126,8 @@ export const validateServerForm = ({
   relayMetadata?: string;
 }): ServerFormValidationIssue | null => {
   const trimmedName = formData.name.trim();
-  if (!trimmedName) {
+  const displayName = (formData.displayName || '').trim();
+  if (!trimmedName && !displayName) {
     return {
       tab: 'connection',
       messageKey: 'server.validationNameRequired',
@@ -134,9 +135,9 @@ export const validateServerForm = ({
     };
   }
 
-  // Enforce MCP tool-name charset on create and rename; allow no-op edit of legacy names.
+  // Enforce MCP tool-name charset when an explicit internal name is supplied.
   const isNameChanging = !initialServerName || formData.name !== initialServerName;
-  if (isNameChanging && !isValidServerName(formData.name)) {
+  if (trimmedName && isNameChanging && !isValidServerName(formData.name)) {
     return {
       tab: 'connection',
       messageKey: 'server.nameInvalid',

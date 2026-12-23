@@ -717,6 +717,7 @@ export interface ServerConfig {
   credentialTemplate?: CredentialSlot[]; // Metadata only; every slot requires a personal binding.
   staging?: ServerStagingConfig; // Server-level file staging trust (#1056); adapter required, shared is admin-only.
   type?: 'stdio' | 'sse' | 'streamable-http' | 'openapi' | 'graphql'; // Type of server
+  displayName?: string; // Optional human-readable display name (e.g. Chinese)
   description?: string; // Optional server note/description for management UI
   tags?: string[];
   repositoryUrl?: string; // Optional link to the server's source repository (#1495)

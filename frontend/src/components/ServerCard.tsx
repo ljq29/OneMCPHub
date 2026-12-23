@@ -634,14 +634,19 @@ const ServerCard = ({
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span
                   className="hub-mono min-w-0 max-w-full truncate"
-                  title={server.name}
+                  title={server.config?.displayName ? `${server.config.displayName} (${server.name})` : server.name}
                   style={{
                     fontSize: 13.5,
                     color: enabled ? 'var(--hub-ink)' : 'var(--hub-ink-3)',
                   }}
                 >
-                  {server.name}
+                  {server.config?.displayName || server.name}
                 </span>
+                {server.config?.displayName && server.config.displayName !== server.name && (
+                  <span className="hub-mono text-[11px] truncate" style={{ color: 'var(--hub-ink-3)' }}>
+                    {server.name}
+                  </span>
+                )}
                 {displayedVersion && (
                   <span
                     className="hub-tag min-w-0"

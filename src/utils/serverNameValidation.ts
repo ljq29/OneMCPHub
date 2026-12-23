@@ -1,3 +1,4 @@
+import { pinyin } from 'pinyin-pro';
 import { getSmartRoutingNameError } from './smartRoutingPath.js';
 /**
  * Server name validation.
@@ -17,6 +18,7 @@ import { getSmartRoutingNameError } from './smartRoutingPath.js';
 export const SERVER_NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
 
 export const SERVER_NAME_MAX_LENGTH = 128;
+export const DISPLAY_NAME_MAX_LENGTH = 128;
 
 export interface ServerNameValidationResult {
   valid: boolean;
@@ -61,6 +63,52 @@ export const validateServerName = (name: unknown): ServerNameValidationResult =>
   }
 
   return { valid: true, normalized };
+};
+
+export const normalizeDisplayName = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, DISPLAY_NAME_MAX_LENGTH) : undefined;
+};
+
+/**
+ * Generate a charset-safe internal server name from a display name. Chinese is
+ * transliterated to pinyin, other disallowed characters become underscores.
+ * Collisions with existing names get a numeric suffix.
+ */
+export const generateServerNameFromDisplayName = (
+  displayName: string,
+  existingNames: Iterable<string> = [],
+): string => {
+  const py = pinyin(displayName.trim(), {
+    toneType: 'none',
+    separator: '_',
+    nonZh: 'consecutive',
+  });
+  let base = py
+    .replace(/[^A-Za-z0-9]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .toLowerCase()
+    .slice(0, 100)
+    .replace(/_+$/g, '');
+  if (!validateServerName(base).valid) {
+    base = 'server';
+  }
+
+  const used = new Set<string>();
+  for (const name of existingNames) {
+    used.add(name);
+    used.add(name.toLowerCase());
+  }
+
+  let candidate = base;
+  let suffix = 2;
+  while (used.has(candidate) || used.has(candidate.toLowerCase())) {
+    candidate = `${base}_${suffix}`;
+    suffix++;
+  }
+  return candidate;
 };
 
 /**

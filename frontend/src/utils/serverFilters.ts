@@ -44,6 +44,8 @@ export const filterServers = (
     const haystack = (
       server.name +
       ' ' +
+      (server.config?.displayName || '') +
+      ' ' +
       (server.config?.description || '') +
       ' ' +
       getServerTagList(server).join(' ') +

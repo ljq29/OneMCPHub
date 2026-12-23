@@ -228,6 +228,7 @@ export interface ServerConfig {
   id?: string;
   credentialTemplate?: CredentialSlot[];
   type?: 'stdio' | 'sse' | 'streamable-http' | 'openapi' | 'graphql';
+  displayName?: string;
   description?: string;
   tags?: string[];
   repositoryUrl?: string; // Optional link to the server's source repository (#1495)
@@ -465,6 +466,7 @@ export interface ServerFormData {
   protocolNegotiation?: 'auto' | 'legacy';
   credentialTemplate?: CredentialSlot[];
   name: string;
+  displayName?: string;
   description?: string;
   tags?: string[];
   repositoryUrl?: string;

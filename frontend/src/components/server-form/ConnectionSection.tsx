@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { EnvVar, GraphQLToolStats, OpenApiToolStats, ServerFormData } from '@/types';
 import TagInput from '../ui/TagInput';
-import { SERVER_NAME_MAX_LENGTH, SERVER_NAME_PATTERN } from '../../utils/serverName';
+import { isValidServerName, SERVER_NAME_MAX_LENGTH, SERVER_NAME_PATTERN } from '../../utils/serverName';
+import { parseSmartPasteInput } from '../../utils/smartPaste';
 import { OPENAPI_STATS_WARN_TOKENS, formatBytes, formatTokens } from '../../utils/contextCost';
 import type { ServerType } from '../../utils/serverFormUi';
 import {
@@ -43,6 +44,8 @@ interface ConnectionSectionProps {
   graphQLStatsLoading: boolean;
   graphQLStatsUnavailable: boolean;
   onFieldMutated: () => void;
+  onSetEnvVars: React.Dispatch<React.SetStateAction<EnvVar[]>>;
+  onSetHeaderVars: React.Dispatch<React.SetStateAction<EnvVar[]>>;
 }
 
 export const ConnectionSection: React.FC<ConnectionSectionProps> = ({
@@ -72,17 +75,105 @@ export const ConnectionSection: React.FC<ConnectionSectionProps> = ({
   graphQLStatsLoading,
   graphQLStatsUnavailable,
   onFieldMutated,
+  onSetEnvVars,
+  onSetHeaderVars,
 }) => {
   const { t } = useTranslation();
+  const [quickInput, setQuickInput] = useState('');
+  const [quickError, setQuickError] = useState('');
+  const [quickMessage, setQuickMessage] = useState('');
+
+  const applyQuickPaste = () => {
+    try {
+      const result = parseSmartPasteInput(quickInput, [formData.name].filter(Boolean));
+      const first = result.items[0];
+      if (!first) return;
+      onServerTypeChange(first.type);
+      setFormData((prev) => ({
+        ...prev,
+        type: first.type,
+        displayName: first.displayName || prev.displayName || '',
+        name: isValidServerName(first.name) ? first.name : '',
+        command: first.config.command || '',
+        args: first.config.args || [],
+        url: first.config.url || '',
+      }));
+      onSetEnvVars(
+        Object.entries(first.config.env || {}).map(([key, value]) => ({
+          key,
+          value: String(value),
+        })),
+      );
+      onSetHeaderVars(
+        Object.entries(first.config.headers || {}).map(([key, value]) => ({
+          key,
+          value: String(value),
+        })),
+      );
+      onFieldMutated();
+      setQuickError('');
+      const repairedNote = result.repairedJson ? '（已自动修复 JSON 格式）' : '';
+      const multiNote =
+        result.items.length > 1
+          ? `检测到 ${result.items.length} 个服务器，已填入第 1 个到表单；批量导入请用服务器页的“智能粘贴”按钮。`
+          : `已自动填充命令、参数与环境变量，内部标识为 ${first.name}。`;
+      setQuickMessage(`${repairedNote}${multiNote}`);
+    } catch (error) {
+      setQuickMessage('');
+      setQuickError((error as Error).message || '解析失败');
+    }
+  };
 
   return (
     <div className="space-y-4">
+      <SectionCard title={t('server.quickPasteTitle', '快速粘贴 / 自动填充')}>
+        <div className="space-y-3">
+          <textarea
+            value={quickInput}
+            onChange={(e) => setQuickInput(e.target.value)}
+            rows={3}
+            className={`${FORM_TEXTAREA_CLASS} font-mono text-xs`}
+            placeholder={'支持 mcp.json、单个服务器 JSON（可带注释、尾逗号或不完整 JSON）或命令行\nnpx -y @playwright/mcp@latest --headless'}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="hub-btn primary"
+              onClick={applyQuickPaste}
+              disabled={!quickInput.trim()}
+            >
+              {t('server.quickPasteApply', '解析并填充')}
+            </button>
+            <span className="text-xs text-gray-500 dark:text-gray-400">
+              {t('server.quickPasteHint', '可粘贴中文名称键名或 displayName，内部标识会自动生成')}
+            </span>
+          </div>
+          {quickError && <p className="text-xs text-red-600 whitespace-pre-wrap">{quickError}</p>}
+          {quickMessage && <p className="text-xs text-green-600">{quickMessage}</p>}
+        </div>
+      </SectionCard>
+
       <SectionCard title={t('server.sectionBasicInfo', 'Basic Info')}>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
           <div className="md:col-span-1">
-            <FieldLabel htmlFor="server-name" required>
-              {t('server.name')}
-            </FieldLabel>
+            <FieldLabel htmlFor="server-display-name">{t('server.displayName', '显示名称')}</FieldLabel>
+            <input
+              type="text"
+              name="displayName"
+              id="server-display-name"
+              value={formData.displayName || ''}
+              onChange={(e) => {
+                onFieldMutated();
+                setFormData((prev) => ({ ...prev, displayName: e.target.value }));
+              }}
+              className={FORM_CONTROL_CLASS}
+              placeholder={t('server.displayNamePlaceholder', '例如：网页搜索（支持中文）')}
+              maxLength={128}
+            />
+          </div>
+
+          <div className="md:col-span-1">
+            <FieldLabel htmlFor="server-name">{t('server.name')}</FieldLabel>
             <input
               type="text"
               name="name"
@@ -93,16 +184,17 @@ export const ConnectionSection: React.FC<ConnectionSectionProps> = ({
                 setFormData((prev) => ({ ...prev, name: e.target.value }));
               }}
               className={`${FORM_CONTROL_CLASS} hub-mono`}
-              placeholder="time-mcp"
+              placeholder="留空则根据显示名称自动生成"
               pattern={enforceNamePattern ? SERVER_NAME_PATTERN.source : undefined}
               maxLength={enforceNamePattern ? SERVER_NAME_MAX_LENGTH : undefined}
               title={t('server.nameInvalid')}
-              required
-              aria-required="true"
             />
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+              留空自动按显示名转拼音/下划线；直接输入中文也会自动转换
+            </p>
           </div>
 
-          <div className="md:col-span-2">
+          <div className="md:col-span-1">
             <FieldLabel htmlFor="server-description">{t('server.description')}</FieldLabel>
             <input
               type="text"

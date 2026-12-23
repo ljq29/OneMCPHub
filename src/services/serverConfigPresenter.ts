@@ -20,6 +20,7 @@ export interface PresentedServer<T> {
 // unrecognized future field — is withheld.
 const SAFE_SERVER_CONFIG_FIELDS = [
   'name',
+  'displayName',
   'description',
   'tags',
   'repositoryUrl',

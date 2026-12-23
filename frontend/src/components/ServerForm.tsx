@@ -37,7 +37,7 @@ import {
   isGraphQLSourceReady,
   shouldAutoAnalyzeGraphQLSource,
 } from '../utils/graphqlSourceAnalysis';
-import { isValidServerName } from '../utils/serverName';
+import { generateServerNameFromDisplayName, isValidServerName } from '../utils/serverName';
 import { getInitialMetadataLinks } from '../utils/serverMetadataLinks';
 import {
   getAvailableServerFormTabs,
@@ -185,6 +185,7 @@ const ServerForm = ({
   const initialSpecSecurityType = initialData?.config?.openapi?.specSecurity?.type;
   const [formData, setFormData] = useState<ServerFormData>({
     name: (initialData && initialData.name) || '',
+    displayName: (initialData && initialData.config && initialData.config.displayName) || '',
     description: (initialData && initialData.config && initialData.config.description) || '',
     tags: normalizeTags(initialData?.config?.tags),
     url: (initialData && initialData.config && initialData.config.url) || '',
@@ -803,6 +804,21 @@ const ServerForm = ({
           : formData.idleTimeoutMs,
     };
 
+    const existingNames = allServers
+      .map((server) => server.name)
+      .filter((name) => name !== initialData?.name);
+    let nextName = normalizedFormData.name.trim();
+    let nextDisplayName = (normalizedFormData.displayName || '').trim();
+    if (nextName && !isValidServerName(nextName)) {
+      if (!nextDisplayName) nextDisplayName = nextName;
+      nextName = '';
+    }
+    if (!nextName && nextDisplayName) {
+      nextName = generateServerNameFromDisplayName(nextDisplayName, existingNames);
+    }
+    normalizedFormData.name = nextName;
+    normalizedFormData.displayName = nextDisplayName;
+
     const validationIssue = validateServerForm({
       formData: normalizedFormData,
       serverType,
@@ -1022,6 +1038,8 @@ const ServerForm = ({
               graphQLStatsLoading={graphQLStatsLoading}
               graphQLStatsUnavailable={graphQLStatsUnavailable}
               onFieldMutated={handleFieldMutated}
+              onSetEnvVars={setEnvVars}
+              onSetHeaderVars={setHeaderVars}
             />
           )}
 

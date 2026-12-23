@@ -1,3 +1,5 @@
+import { pinyin } from 'pinyin-pro';
+
 /**
  * Frontend server-name helpers.
  *
@@ -36,3 +38,43 @@ export const slugifyServerName = (name: string): string => {
     .slice(0, SERVER_NAME_MAX_LENGTH);
   return slugged || 'server';
 };
+
+export const generateServerNameFromDisplayName = (
+  displayName: string,
+  existingNames: Iterable<string> = [],
+): string => {
+  const py = pinyin(displayName.trim(), {
+    toneType: 'none',
+    separator: '_',
+    nonZh: 'consecutive',
+  });
+  let base = py
+    .replace(/[^A-Za-z0-9]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .toLowerCase()
+    .slice(0, 100)
+    .replace(/_+$/g, '');
+  if (!isValidServerName(base)) {
+    base = 'server';
+  }
+
+  const used = new Set<string>();
+  for (const name of existingNames) {
+    used.add(name);
+    used.add(name.toLowerCase());
+  }
+
+  let candidate = base;
+  let suffix = 2;
+  while (used.has(candidate) || used.has(candidate.toLowerCase())) {
+    candidate = `${base}_${suffix}`;
+    suffix++;
+  }
+  return candidate;
+};
+
+export const getServerDisplayName = (server: {
+  name: string;
+  config?: { displayName?: string };
+}): string => server.config?.displayName?.trim() || server.name;
