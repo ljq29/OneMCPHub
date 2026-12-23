@@ -219,7 +219,7 @@ export class DockerEngineClient {
       'POST',
       `/containers/create?name=${encodeURIComponent(name)}`,
       config,
-      { timeoutMs: 60_000 },
+      { timeoutMs: 120_000 },
     );
     if (!res?.Id) throw new DockerApiError('Docker did not return a container id', 500);
     return res;
@@ -227,7 +227,7 @@ export class DockerEngineClient {
 
   async startContainer(id: string): Promise<void> {
     await this.requestJson('POST', `/containers/${encodeURIComponent(id)}/start`, undefined, {
-      timeoutMs: 60_000,
+      timeoutMs: 120_000,
     });
   }
 

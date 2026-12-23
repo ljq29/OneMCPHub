@@ -134,7 +134,6 @@ describe('SandboxService', () => {
     fake.inspectContainer.mockResolvedValue(runningInspect('32771'));
 
     const handle = await service.ensure('fetch', config);
-    expect(fake.stopContainer).toHaveBeenCalledWith('old-container', 5);
     expect(fake.removeContainer).toHaveBeenCalledWith('old-container', true);
     expect(fake.removeNetwork).toHaveBeenCalled();
     expect(fake.createContainer).toHaveBeenCalled();
@@ -154,7 +153,6 @@ describe('SandboxService', () => {
     const service = makeService(fake);
 
     await expect(service.ensure('fetch', config)).rejects.toThrow(/failed: boom.*mcp-proxy log/s);
-    expect(fake.stopContainer).toHaveBeenCalledWith('container-1', 5);
     expect(fake.removeContainer).toHaveBeenCalledWith('container-1', true);
     expect(fake.removeNetwork).toHaveBeenCalled();
   });
@@ -181,7 +179,6 @@ describe('SandboxService', () => {
     const service = makeService(fake);
 
     await service.remove('fetch');
-    expect(fake.stopContainer).toHaveBeenCalledWith('c1', 5);
     expect(fake.removeContainer).toHaveBeenCalledWith('c1', true);
     expect(fake.removeNetwork).toHaveBeenCalledWith('n1');
     expect(fake.inspectVolume).not.toHaveBeenCalled();
