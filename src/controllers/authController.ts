@@ -1,11 +1,6 @@
 import { isValidLocalUsername } from '../utils/username.js';
-import {
-  DASHBOARD_TOKEN_EXPIRY,
-  getUserSessionVersion,
-  signDashboardToken,
-} from '../utils/userSession.js';
+import { getUserSessionVersion, signDashboardToken } from '../utils/userSession.js';
 import { Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
 import { validationResult } from 'express-validator';
 import {
   findUserByUsername,
@@ -18,7 +13,6 @@ import { getSystemConfigDao } from '../dao/DaoFactory.js';
 import { isRegistrationUsernameReserved } from '../services/registrationService.js';
 import { getDataService } from '../services/services.js';
 import { DataService } from '../services/dataService.js';
-import { JWT_SECRET } from '../config/jwt.js';
 import { validatePasswordStrength, isDefaultPassword } from '../utils/passwordValidation.js';
 import { getPackageVersion } from '../utils/version.js';
 import { logger } from '../utils/logger.js';
@@ -30,8 +24,6 @@ import {
 } from '../services/auditService.js';
 
 const dataService: DataService = getDataService();
-
-const TOKEN_EXPIRY = DASHBOARD_TOKEN_EXPIRY;
 
 // Login user
 export const login = async (req: Request, res: Response): Promise<void> => {
@@ -220,26 +212,16 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     }
 
     // Generate JWT token
-    const payload = {
+    const token = signDashboardToken(newUser);
+    res.json({
+      success: true,
+      token,
       user: {
         username: newUser.username,
-        sessionVersion: getUserSessionVersion(newUser),
-        isAdmin: newUser.isAdmin || false,
+        isAdmin: newUser.isAdmin,
+        allowStdioInstall: Boolean(newUser.allowStdioInstall),
+        permissions: dataService.getPermissions(newUser),
       },
-    };
-
-    jwt.sign(payload, JWT_SECRET, { expiresIn: TOKEN_EXPIRY }, (err, token) => {
-      if (err) throw err;
-      res.json({
-        success: true,
-        token,
-        user: {
-          username: newUser.username,
-          isAdmin: newUser.isAdmin,
-          allowStdioInstall: Boolean(newUser.allowStdioInstall),
-          permissions: dataService.getPermissions(newUser),
-        },
-      });
     });
   } catch (error) {
     logger.error('Registration error:', error);
