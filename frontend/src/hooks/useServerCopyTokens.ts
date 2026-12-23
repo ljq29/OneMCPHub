@@ -35,7 +35,6 @@ export const useServerCopyTokens = (server: Server) => {
   const { auth } = useAuth();
   const rawKeysRef = useRef<BearerKey[]>([]);
   const plaintextCacheRef = useRef<Map<string, string>>(new Map());
-  const loadedRef = useRef(false);
   const loadPromiseRef = useRef<Promise<BearerKey[]> | null>(null);
   const [options, setOptions] = useState<CopyTokenOption[]>([]);
 
@@ -78,15 +77,13 @@ export const useServerCopyTokens = (server: Server) => {
     [toOptions],
   );
 
-  const loadTokens = useCallback(async (force = false): Promise<CopyTokenOption[]> => {
-    if (loadedRef.current && !force) return toOptions(rawKeysRef.current);
+  const loadTokens = useCallback(async (): Promise<CopyTokenOption[]> => {
     if (!loadPromiseRef.current) {
       loadPromiseRef.current = apiGet<ApiResponse<BearerKey[]>>('/auth/keys')
         .then((res) => {
           if (!res.success || !Array.isArray(res.data)) {
             throw new Error(res.message || 'Failed to load keys');
           }
-          loadedRef.current = true;
           refreshOptions(res.data);
           return res.data;
         })
@@ -143,7 +140,6 @@ export const useServerCopyTokens = (server: Server) => {
     const created: BearerKey = { ...res.data, hasCopyablePlaintext: true };
     plaintextCacheRef.current.set(created.id, created.token);
     refreshOptions([...rawKeysRef.current, created]);
-    loadedRef.current = true;
     return created;
   }, [auth.user?.isAdmin, auth.user?.username, refreshOptions, server.name, t]);
 
