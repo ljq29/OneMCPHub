@@ -2317,6 +2317,8 @@ const runsOwnedStdio = (conf: ServerConfig | undefined): conf is ServerConfig & 
       conf.owner && usesStdioTransport(conf),
   );
 
+const sandboxTransports = new WeakSet<object>();
+
 export const createTransportFromConfig = async (
   name: string,
   conf: ServerConfig,
@@ -2521,6 +2523,7 @@ export const createTransportFromConfig = async (
         }
         await removeSandbox(name);
       };
+      sandboxTransports.add(sandboxTransport);
       logger.log(
         `Server "${name}" running in sandbox container ${sandboxHandle.containerName} (${sandboxHandle.url})`,
       );
@@ -4210,12 +4213,17 @@ export const getServersInfo = async (
         error,
         recovery,
         oauth,
+        transport,
         config: runtimeConfig,
       }) => {
         const serverConfig = allServers.find((server) => server.name === name);
         const enabled = serverConfig ? serverConfig.enabled !== false : true;
         const hasHiddenValues = serverConfig && hasHiddenServerValues(serverConfig);
         const resolvedType = inferServerType(serverConfig);
+        const sandboxedConfig = (serverConfig ?? runtimeConfig) as ServerConfig;
+        const sandboxed = transport
+          ? sandboxTransports.has(transport as unknown as object)
+          : Boolean(sandboxedConfig && shouldRunInSandbox(sandboxedConfig));
         const oauthConnected = Boolean(
           serverConfig?.oauth?.accessToken || serverConfig?.oauth?.refreshToken,
         );
@@ -4270,6 +4278,7 @@ export const getServersInfo = async (
           resources: resourcesWithEnabled,
           createTime,
           enabled,
+          sandboxed,
           ...(isRequestScopedTarget(runtimeConfig) || isRequestScopedTarget(serverConfig)
             ? { requestScoped: true }
             : {}),

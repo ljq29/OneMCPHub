@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useState, useRef, useEffect, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  Box,
   ChevronRight,
   Code2,
   BookOpen,
@@ -231,6 +232,9 @@ const ServerCard = ({
   const isStdioServer =
     server.config?.type === 'stdio' ||
     (!server.config?.type && Boolean(server.config?.command));
+  const sandboxed =
+    server.sandboxed ??
+    (server.config?.sandbox !== undefined && server.config?.sandbox !== false);
   const serverStagingAdapter = server.config?.staging?.adapter;
   const serverHasStagingAdapter = Boolean(serverStagingAdapter);
   // Reinstall is only available for stdio servers using npx or uvx
@@ -754,14 +758,31 @@ const ServerCard = ({
                     App
                   </span>
                 )}
-                {server.config?.sandbox !== false && server.config?.sandbox !== undefined && (
-                  <span
-                    className="hub-tag flex-shrink-0"
-                    title={t('server.sandboxTagTitle', 'Runs in an isolated sandbox container')}
-                  >
-                    {t('server.sandboxTag', 'Sandbox')}
-                  </span>
-                )}
+                {isStdioServer &&
+                  (sandboxed ? (
+                    <span
+                      className="hub-tag accent inline-flex items-center gap-1 flex-shrink-0"
+                      style={{ fontSize: 11 }}
+                      title={t(
+                        'server.sandboxTagTitle',
+                        'Runs in an isolated DinD sandbox container',
+                      )}
+                    >
+                      <Box size={11} aria-hidden="true" />
+                      {t('server.sandboxTag', 'Sandbox')}
+                    </span>
+                  ) : (
+                    <span
+                      className="hub-tag muted flex-shrink-0"
+                      style={{ fontSize: 11 }}
+                      title={t(
+                        'server.sandboxLocalTagTitle',
+                        'Runs locally inside the mcphub container',
+                      )}
+                    >
+                      {t('server.sandboxLocalTag', 'Local')}
+                    </span>
+                  ))}
                 {server.error && (
                   <div className="relative" ref={errorPopoverRef}>
                     <button
