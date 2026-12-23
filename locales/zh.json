@@ -568,7 +568,16 @@
     "sandboxTag": "沙箱",
     "sandboxTagTitle": "在 DinD 沙箱容器中运行",
     "sandboxLocalTag": "本地",
-    "sandboxLocalTagTitle": "在 mcphub 容器内本地运行"
+    "sandboxLocalTagTitle": "在 mcphub 容器内本地运行",
+    "runtimeFilterAll": "全部环境",
+    "runtimeFilterSandbox": "沙箱",
+    "runtimeFilterLocal": "本地",
+    "runtimeFilterRemote": "远端",
+    "sortLabel": "排序",
+    "sortDefault": "排序：默认",
+    "sortMemory": "排序：内存占用",
+    "sortName": "排序：名称",
+    "resourcePillTitle": "内存 {{used}} / {{limit}} MiB · CPU {{cpu}}% · 进程 {{pids}}"
   },
   "status": {
     "requestScoped": "按请求连接",
@@ -2338,5 +2347,22 @@
     "loadKeysFailed": "获取 key 列表失败",
     "createKeyFailed": "自动创建 key 失败",
     "revealFailed": "获取 key 明文失败"
+  },
+  "resourceOverview": {
+    "sandboxTitle": "沙箱容器（DinD）",
+    "runningCount": "个运行中",
+    "memory": "内存",
+    "processes": "进程",
+    "localTitle": "本地 stdio 服务",
+    "localCount": "个本地服务",
+    "hubContainer": "Hub 容器",
+    "remoteTitle": "远端 HTTP 服务",
+    "remoteCount": "个远端服务",
+    "remoteNote": "不占用本地容器 / 沙箱资源",
+    "retry": "重试",
+    "storageTitle": "沙箱存储",
+    "sandboxImage": "沙箱镜像",
+    "cacheVolumes": "缓存卷",
+    "persistentNote": "每个服务独立持久化卷"
   }
 }

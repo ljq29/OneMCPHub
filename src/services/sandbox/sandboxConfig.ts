@@ -34,6 +34,7 @@ export interface SandboxSettings {
   pidsLimit: number;
   defaultEnabled: boolean;
   startTimeoutMs: number;
+  maxMemoryMb: number;
 }
 
 const readBoolean = (name: string, fallback: boolean): boolean => {
@@ -76,6 +77,7 @@ export const resolveSandboxSettings = (): SandboxSettings => {
     pidsLimit: readPositiveInt('MCP_SANDBOX_PIDS_LIMIT', 256, 16, 65536),
     defaultEnabled: readBoolean('MCP_SANDBOX_DEFAULT', false),
     startTimeoutMs: readPositiveInt('MCP_SANDBOX_START_TIMEOUT_MS', 60_000, 1000, 600_000),
+    maxMemoryMb: readPositiveInt('MCP_SANDBOX_MAX_MEMORY_MB', 0, 0, 1_048_576),
   };
 };
 

@@ -677,6 +677,44 @@ export interface BearerKeyWritePayload extends Partial<Omit<BearerKey, 'id' | 't
   expiresInDays?: number | null;
 }
 
+export interface ServerResourceUsage {
+  runtime: 'sandbox' | 'local' | 'remote';
+  memUsedMb?: number;
+  memLimitMb?: number;
+  cpuPct?: number;
+  pids?: number;
+  startedAt?: string;
+  containerName?: string;
+}
+
+export interface ServerResourceOverviewData {
+  sandbox: {
+    count: number;
+    running: number;
+    memUsedMb: number;
+    memLimitMb: number;
+    memPct: number;
+    cpuPct: number;
+    pids: number;
+  };
+  local: {
+    count: number;
+    memUsedMb: number | null;
+    memLimitMb: number | null;
+    memPct: number | null;
+    cpuPct: number | null;
+    pids: number | null;
+  };
+  remote: { count: number; online: number; offline: number };
+  storage: { imageGb?: number; volumesMb?: number };
+}
+
+export interface ServerResourceSnapshot {
+  collectedAt: string;
+  overview: ServerResourceOverviewData;
+  servers: Record<string, ServerResourceUsage>;
+}
+
 // Auth types
 export interface IUser {
   username: string;

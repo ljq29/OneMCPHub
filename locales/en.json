@@ -568,7 +568,16 @@
     "sandboxTag": "Sandbox",
     "sandboxTagTitle": "Runs in an isolated DinD sandbox container",
     "sandboxLocalTag": "Local",
-    "sandboxLocalTagTitle": "Runs locally inside the mcphub container"
+    "sandboxLocalTagTitle": "Runs locally inside the mcphub container",
+    "runtimeFilterAll": "All environments",
+    "runtimeFilterSandbox": "Sandbox",
+    "runtimeFilterLocal": "Local",
+    "runtimeFilterRemote": "Remote",
+    "sortLabel": "Sort",
+    "sortDefault": "Sort: default",
+    "sortMemory": "Sort: memory usage",
+    "sortName": "Sort: name",
+    "resourcePillTitle": "Memory {{used}} / {{limit}} MiB · CPU {{cpu}}% · {{pids}} processes"
   },
   "status": {
     "requestScoped": "Per-request connection",
@@ -2339,5 +2348,22 @@
     "loadKeysFailed": "Failed to load keys",
     "createKeyFailed": "Failed to create key",
     "revealFailed": "Failed to retrieve key plaintext"
+  },
+  "resourceOverview": {
+    "sandboxTitle": "Sandbox containers (DinD)",
+    "runningCount": "running",
+    "memory": "Memory",
+    "processes": "Procs",
+    "localTitle": "Local stdio services",
+    "localCount": "local services",
+    "hubContainer": "Hub container",
+    "remoteTitle": "Remote HTTP services",
+    "remoteCount": "remote services",
+    "remoteNote": "No local container / sandbox usage",
+    "retry": "retrying",
+    "storageTitle": "Sandbox storage",
+    "sandboxImage": "Sandbox image",
+    "cacheVolumes": "Cache volumes",
+    "persistentNote": "Per-service persistent volume"
   }
 }

@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, RefreshCw, Search, Upload, FileCode, AlertCircle, X, Sparkles } from 'lucide-react';
 import { Server } from '@/types';
+import ServerResourceOverview from '@/components/ServerResourceOverview';
+import { useServerResources } from '@/hooks/useServerResources';
 import ServerCard from '@/components/ServerCard';
 import AddServerForm from '@/components/AddServerForm';
 import EditServerForm from '@/components/EditServerForm';
@@ -22,7 +24,9 @@ import {
   filterServers,
   selectServerPage,
   getServerFilterCounts,
+  getServerRuntimeKind,
   type ServerFilter,
+  type ServerRuntimeFilter,
 } from '@/utils/serverFilters';
 import { resolveDuplicateResponse } from '@/utils/serverDuplicate';
 import {
@@ -58,6 +62,7 @@ const ServersPage: React.FC = () => {
   } = useServerData({ refreshOnMount: true });
 
   const { serverCosts } = useCostData(serverCostRevision(allServers));
+  const { resources, refresh: refreshResources } = useServerResources();
   const { nameSeparator, initialLoading } = useRuntimeSettings();
   const { auth } = useAuth();
   useToolBaselines(
@@ -76,6 +81,8 @@ const ServersPage: React.FC = () => {
   const [showJsonImport, setShowJsonImport] = useState(false);
   const [showQuickPaste, setShowQuickPaste] = useState(false);
   const [filter, setFilter] = useState<ServerFilter>('all');
+  const [runtimeFilter, setRuntimeFilter] = useState<ServerRuntimeFilter>('all');
+  const [sortKey, setSortKey] = useState<'default' | 'memory' | 'name'>('default');
   const [search, setSearch] = useState('');
   const [searchParams, setSearchParams] = useSearchParams();
   const tagFilter = tagKey(searchParams.get('tag') ?? '');
@@ -116,11 +123,37 @@ const ServersPage: React.FC = () => {
     }
   }, [hasLoadedServers, allTagOptions, tagFilter, setTagFilter]);
 
+  const runtimeCounts = useMemo(() => {
+    const counts = { sandbox: 0, local: 0, remote: 0 };
+    for (const server of allServers) counts[getServerRuntimeKind(server)] += 1;
+    return counts;
+  }, [allServers]);
+
+  const runtimeScopedServers = useMemo(
+    () =>
+      runtimeFilter === 'all'
+        ? allServers
+        : allServers.filter((server) => getServerRuntimeKind(server) === runtimeFilter),
+    [allServers, runtimeFilter],
+  );
+
+  const sortCompare = useMemo(() => {
+    if (sortKey === 'name') return (a: Server, b: Server) => a.name.localeCompare(b.name);
+    if (sortKey === 'memory') {
+      return (a: Server, b: Server) =>
+        (resources?.servers[b.name]?.memUsedMb ?? 0) - (resources?.servers[a.name]?.memUsedMb ?? 0);
+    }
+    return undefined;
+  }, [sortKey, resources]);
+
   // Filter against the full list and paginate the filtered result client-side,
   // so status filters reach servers that live on other pagination pages.
   const { servers: visibleServers, pagination: clientPagination } = useMemo(
-    () => selectServerPage(allServers, filter, search, currentPage, serversPerPage, tagFilter),
-    [allServers, filter, search, currentPage, serversPerPage, tagFilter],
+    () =>
+      selectServerPage(runtimeScopedServers, filter, search, currentPage, serversPerPage, tagFilter, {
+        compare: sortCompare,
+      }),
+    [runtimeScopedServers, filter, search, currentPage, serversPerPage, tagFilter, sortCompare],
   );
 
   // Sync currentPage when client-side pagination clamps it (filter/search narrows results).
@@ -209,6 +242,7 @@ const ServersPage: React.FC = () => {
     setIsRefreshing(true);
     try {
       triggerRefresh();
+      void refreshResources();
       await new Promise((resolve) => setTimeout(resolve, 400));
     } finally {
       setIsRefreshing(false);
@@ -287,6 +321,8 @@ const ServersPage: React.FC = () => {
         </div>
       )}
 
+      <ServerResourceOverview overview={resources?.overview ?? null} />
+
       {/* Toolbar */}
       <div className="flex items-center gap-2 mb-4 flex-wrap">
         <div
@@ -314,6 +350,41 @@ const ServersPage: React.FC = () => {
                 background: filter === k ? 'var(--hub-bg-2)' : 'transparent',
                 color: filter === k ? 'var(--hub-ink)' : 'var(--hub-ink-3)',
                 border: '1px solid ' + (filter === k ? 'var(--hub-line)' : 'transparent'),
+              }}
+            >
+              {l}
+              <span className="hub-mono" style={{ fontSize: 11, color: 'var(--hub-ink-3)' }}>
+                {n}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <div
+          className="hub-card flex flex-wrap items-center"
+          style={{ padding: 2, borderRadius: 7, background: 'var(--hub-surface)' }}
+        >
+          {(
+            [
+              ['all', t('server.runtimeFilterAll', { defaultValue: '全部环境' }), allServers.length],
+              ['sandbox', t('server.runtimeFilterSandbox', { defaultValue: '沙箱' }), runtimeCounts.sandbox],
+              ['local', t('server.runtimeFilterLocal', { defaultValue: '本地' }), runtimeCounts.local],
+              ['remote', t('server.runtimeFilterRemote', { defaultValue: '远端' }), runtimeCounts.remote],
+            ] as [ServerRuntimeFilter, string, number][]
+          ).map(([k, l, n]) => (
+            <button
+              key={k}
+              onClick={() => {
+                setRuntimeFilter(k);
+                setCurrentPage(1);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 text-[12px]"
+              style={{
+                height: 24,
+                borderRadius: 5,
+                background: runtimeFilter === k ? 'var(--hub-bg-2)' : 'transparent',
+                color: runtimeFilter === k ? 'var(--hub-ink)' : 'var(--hub-ink-3)',
+                border: '1px solid ' + (runtimeFilter === k ? 'var(--hub-line)' : 'transparent'),
               }}
             >
               {l}
@@ -361,8 +432,27 @@ const ServersPage: React.FC = () => {
           )}
         </div>
 
+        <div style={{ minWidth: 150 }}>
+          <Select
+            size="sm"
+            value={sortKey}
+            onChange={(value) => {
+              setSortKey(
+                value === 'memory' || value === 'name' ? value : 'default',
+              );
+              setCurrentPage(1);
+            }}
+            options={[
+              { value: 'default', label: t('server.sortDefault', { defaultValue: '排序：默认' }) },
+              { value: 'memory', label: t('server.sortMemory', { defaultValue: '排序：内存占用' }) },
+              { value: 'name', label: t('server.sortName', { defaultValue: '排序：名称' }) },
+            ]}
+            aria-label={t('server.sortLabel', { defaultValue: '排序' })}
+          />
+        </div>
+
         <div className="ml-auto hub-mono text-[12px]" style={{ color: 'var(--hub-ink-3)' }}>
-          {hasLoadedServers ? `${clientPagination.total}/${allServers.length}` : '—'}
+          {hasLoadedServers ? `${clientPagination.total}/${runtimeScopedServers.length}` : '—'}
         </div>
       </div>
 
@@ -386,6 +476,7 @@ const ServersPage: React.FC = () => {
                 key={server.name}
                 server={server}
                 cost={serverCosts.find((c) => c.name === server.name)}
+                resource={resources?.servers?.[server.name]}
                 onRemove={handleServerRemove}
                 onEdit={handleEditClick}
                 onDuplicate={handleDuplicateClick}
