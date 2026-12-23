@@ -4303,7 +4303,8 @@ export const getServersInfo = async (
             serverConfig?.repositoryUrl ||
             serverConfig?.documentationUrl ||
             serverConfig?.command ||
-            serverConfig?.staging
+            serverConfig?.staging ||
+            serverConfig?.sandbox !== undefined
               ? {
                   ...(serverConfig?.id ? { id: serverConfig.id } : {}),
                   ...(resolvedType ? { type: resolvedType } : {}),
@@ -4327,6 +4328,14 @@ export const getServersInfo = async (
                   // runner binary name (e.g. "npx", "uvx").
                   ...(serverConfig?.command ? { command: serverConfig.command } : {}),
                   ...(serverConfig?.staging ? { staging: { ...serverConfig.staging } } : {}),
+                  ...(serverConfig?.sandbox !== undefined
+                    ? {
+                        sandbox:
+                          typeof serverConfig.sandbox === 'object' && serverConfig.sandbox !== null
+                            ? { ...serverConfig.sandbox }
+                            : serverConfig.sandbox,
+                      }
+                    : {}),
                 }
               : undefined,
         };
