@@ -3,7 +3,11 @@ import { Request, Response } from 'express';
 import { ApiResponse, BearerKey, BearerKeyAccessType, BearerKeyKind } from '../types/index.js';
 import { getBearerKeyDao, getGroupDao, getUserDao } from '../dao/index.js';
 import { logger } from '../utils/logger.js';
-import { maskBearerKey, toStoredToken } from '../utils/bearerKeyToken.js';
+import { bearerKeyMatches, maskBearerKey, toStoredToken } from '../utils/bearerKeyToken.js';
+import {
+  decryptBearerTokenPlaintext,
+  encryptBearerTokenPlaintext,
+} from '../utils/bearerTokenEncryption.js';
 import { parseBearerKeyExpiryInput } from '../utils/bearerKeyExpiry.js';
 import { recordAuditEvent } from '../services/auditService.js';
 import {
@@ -81,11 +85,20 @@ type AuthenticatedUser = {
 const getAuthenticatedUser = (req: Request): AuthenticatedUser | undefined =>
   (req as any).user as AuthenticatedUser | undefined;
 
-const sanitizeKey = ({ tokenHash, tokenPrefix, ...key }: BearerKey): BearerKey => ({
-  ...key,
-  kind: key.kind ?? 'system',
-  token: maskBearerKey({ token: key.token, tokenPrefix }),
-});
+const sanitizeKey = ({
+  tokenHash: _tokenHash,
+  tokenPrefix,
+  tokenEncrypted,
+  ...key
+}: BearerKey): BearerKey => {
+  const kind = key.kind ?? 'system';
+  return {
+    ...key,
+    kind,
+    hasCopyablePlaintext: kind === 'user' && Boolean(tokenEncrypted),
+    token: maskBearerKey({ token: key.token, tokenPrefix }),
+  };
+};
 
 const canManageKey = (user: AuthenticatedUser | undefined, key: BearerKey): boolean =>
   Boolean(user?.isAdmin || (user?.username && key.kind === 'user' && key.owner === user.username));
@@ -317,9 +330,11 @@ export const createBearerKey = async (req: Request, res: Response): Promise<void
       return;
     }
 
+    const rawToken = `mcphub_${randomBytes(32).toString('hex')}`;
     const key = await getBearerKeyDao().create({
       name: name.trim(),
-      token: `mcphub_${randomBytes(32).toString('hex')}`,
+      token: rawToken,
+      ...(kind === 'user' ? { tokenEncrypted: encryptBearerTokenPlaintext(rawToken) } : {}),
       enabled: enabled ?? true,
       kind,
       owner: resolvedOwner,
@@ -346,10 +361,10 @@ export const createBearerKey = async (req: Request, res: Response): Promise<void
       },
     });
 
-    const { tokenHash: _hash, ...created } = key;
+    const { tokenHash: _hash, tokenEncrypted: _enc, ...created } = key;
     res.status(201).json({
       success: true,
-      data: created,
+      data: { ...created, hasCopyablePlaintext: kind === 'user' },
       message: 'Bearer key created. The token is only shown once.',
     } satisfies ApiResponse);
   } catch (error) {
@@ -510,6 +525,9 @@ export const resetBearerKey = async (req: Request, res: Response): Promise<void>
     const updated = await dao.update(id, {
       ...toStoredToken(token),
       token: undefined,
+      ...(existing.kind === 'user'
+        ? { tokenEncrypted: encryptBearerTokenPlaintext(token) }
+        : {}),
       ...(expiryResult.specified ? { expiresAt: expiryResult.expiresAt } : {}),
     });
     if (!updated) {
@@ -531,6 +549,60 @@ export const resetBearerKey = async (req: Request, res: Response): Promise<void>
   } catch (error) {
     logger.error('Failed to reset bearer key:', error);
     res.status(500).json({ success: false, message: 'Failed to reset bearer key' });
+  }
+};
+
+export const revealBearerKey = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    if (!id) {
+      res.status(400).json({ success: false, message: 'Key id is required' });
+      return;
+    }
+    const existing = await getBearerKeyDao().findById(id);
+    if (!existing) {
+      res.status(404).json({ success: false, message: 'Bearer key not found' });
+      return;
+    }
+    if (!canManageKey(getAuthenticatedUser(req), existing)) {
+      res.status(403).json({ success: false, message: 'Forbidden' });
+      return;
+    }
+    if (existing.kind !== 'user' || !existing.tokenEncrypted) {
+      res.status(400).json({
+        success: false,
+        message: 'Token plaintext copy is not available for this key',
+      });
+      return;
+    }
+
+    let token: string;
+    try {
+      token = decryptBearerTokenPlaintext(existing.tokenEncrypted);
+    } catch {
+      logger.error(`Failed to decrypt bearer key token: id=${existing.id}`);
+      res.status(500).json({ success: false, message: 'Failed to decrypt token' });
+      return;
+    }
+    if (!bearerKeyMatches(existing, token)) {
+      logger.error(`Decrypted bearer key token does not match stored hash: id=${existing.id}`);
+      res.status(500).json({ success: false, message: 'Token verification failed' });
+      return;
+    }
+
+    await recordAuditEvent(req, {
+      action: 'key.reveal',
+      targetType: 'bearer_key',
+      targetId: id,
+      detail: {
+        kind: existing.kind,
+      },
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, data: { id: existing.id, token } } satisfies ApiResponse);
+  } catch (error) {
+    logger.error('Failed to reveal bearer key:', error);
+    res.status(500).json({ success: false, message: 'Failed to reveal bearer key' });
   }
 };
 

@@ -2283,5 +2283,44 @@
     "deleteError": "删除用户组失败",
     "membersFetchError": "获取用户组成员失败",
     "membersSaveError": "保存用户组成员失败"
+  },
+  "copyMenu": {
+    "urlOnly": "复制 URL",
+    "keyUrl": "复制 URL（带 ?key= token）",
+    "bearerConfig": "复制通用 mcp.json（Bearer）",
+    "recommended": "推荐",
+    "moreTemplates": "更多客户端模板…",
+    "moreFormats": "选择复制格式"
+  },
+  "copyToken": {
+    "pickerTitle": "选择用于复制的 token",
+    "available": "可用",
+    "rememberChoice": "在本浏览器记住本次选择",
+    "previewLabel": "复制预览",
+    "maskToken": "遮蔽 token",
+    "noPlaintext": "无法取得该 key 的明文"
+  },
+  "clientAuth": {
+    "authLabel": "鉴权方式",
+    "modeBearer": "Bearer 请求头（推荐）",
+    "modeQuery": "URL 带 ?key= token",
+    "modeNone": "不含 token（占位符）",
+    "selectToken": "使用哪个 token",
+    "autoCreate": "复制时自动创建",
+    "newTokenOnly": "+ 新建 key",
+    "hintAutoCreate": "当前没有可用 key，复制时会自动创建。",
+    "hintOne": "当前 1 个可用 key，已自动选中。",
+    "hintMany": "当前有 {{count}} 个可用 key，可切换选择。"
+  },
+  "serverCopy": {
+    "scopeAll": "全部服务器可用",
+    "scopeServerOnly": "仅服务器 {{name}}",
+    "neverExpires": "永不过期",
+    "expiresAt": "有效期至 {{date}}",
+    "autoCreatedAndCopied": "无可用 key，已自动创建「{{name}}」并完成复制",
+    "copiedWithKey": "已使用 key「{{name}}」完成复制",
+    "loadKeysFailed": "获取 key 列表失败",
+    "createKeyFailed": "自动创建 key 失败",
+    "revealFailed": "获取 key 明文失败"
   }
 }

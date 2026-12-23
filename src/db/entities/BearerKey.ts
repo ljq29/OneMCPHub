@@ -28,6 +28,9 @@ export class BearerKey {
   @Column({ name: 'token_prefix', type: 'varchar', length: 16, nullable: true })
   tokenPrefix?: string | null;
 
+  @Column({ name: 'token_enc', type: 'varchar', length: 512, nullable: true })
+  tokenEncrypted?: string | null;
+
   @Column({ type: 'boolean', default: true })
   enabled: boolean;
 

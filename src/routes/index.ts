@@ -208,6 +208,7 @@ import {
   getBearerKeys,
   getPersonalBearerKeyServerOptions,
   createBearerKey,
+  revealBearerKey,
   updateBearerKey,
   resetBearerKey,
   deleteBearerKey,
@@ -826,6 +827,7 @@ export const initRoutes = async (app: express.Application): Promise<void> => {
   });
   authenticatedRouter.put('/auth/keys/:id', requireBearerKeyManage, updateBearerKey);
   authenticatedRouter.post('/auth/keys/:id/reset', requireBearerKeyManage, resetBearerKey);
+  authenticatedRouter.post('/auth/keys/:id/reveal', requireBearerKeyManage, revealBearerKey);
   authenticatedRouter.delete('/auth/keys/:id', requireBearerKeyManage, deleteBearerKey);
 
   // Activity routes (database mode only)

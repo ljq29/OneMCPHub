@@ -2284,5 +2284,44 @@
     "deleteError": "Failed to delete user group",
     "membersFetchError": "Failed to fetch user group members",
     "membersSaveError": "Failed to save user group members"
+  },
+  "copyMenu": {
+    "urlOnly": "Copy URL",
+    "keyUrl": "Copy URL (with ?key= token)",
+    "bearerConfig": "Copy mcp.json (Bearer)",
+    "recommended": "Recommended",
+    "moreTemplates": "More client templates…",
+    "moreFormats": "Choose copy format"
+  },
+  "copyToken": {
+    "pickerTitle": "Choose a token to copy",
+    "available": "Available",
+    "rememberChoice": "Remember this choice in this browser",
+    "previewLabel": "Preview",
+    "maskToken": "Mask token",
+    "noPlaintext": "Plaintext is unavailable for this key"
+  },
+  "clientAuth": {
+    "authLabel": "Authentication",
+    "modeBearer": "Bearer header (recommended)",
+    "modeQuery": "URL with ?key= token",
+    "modeNone": "No token (placeholder)",
+    "selectToken": "Token to use",
+    "autoCreate": "Auto-create on copy",
+    "newTokenOnly": "+ New key",
+    "hintAutoCreate": "No available key yet; one will be created when you copy.",
+    "hintOne": "1 available key; automatically selected.",
+    "hintMany": "{{count}} available keys; switch to choose another."
+  },
+  "serverCopy": {
+    "scopeAll": "All servers",
+    "scopeServerOnly": "Server {{name}} only",
+    "neverExpires": "Never expires",
+    "expiresAt": "Expires {{date}}",
+    "autoCreatedAndCopied": "No available key: created \"{{name}}\" and copied",
+    "copiedWithKey": "Copied using key \"{{name}}\"",
+    "loadKeysFailed": "Failed to load keys",
+    "createKeyFailed": "Failed to create key",
+    "revealFailed": "Failed to retrieve key plaintext"
   }
 }

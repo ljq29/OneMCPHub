@@ -39,6 +39,7 @@ export class BearerKeyDaoDbImpl implements BearerKeyDao {
       token: entity.token ?? undefined,
       tokenHash: entity.tokenHash ?? undefined,
       tokenPrefix: entity.tokenPrefix ?? undefined,
+      tokenEncrypted: entity.tokenEncrypted ?? undefined,
       enabled: entity.enabled,
       kind: entity.kind ?? 'system',
       owner: entity.owner,
@@ -88,6 +89,7 @@ export class BearerKeyDaoDbImpl implements BearerKeyDao {
       token: data.token as string,
       tokenHash: data.tokenHash,
       tokenPrefix: data.tokenPrefix,
+      tokenEncrypted: data.tokenEncrypted ?? null,
       enabled: data.enabled,
       kind: data.kind ?? 'system',
       owner: data.owner,
@@ -128,6 +130,7 @@ export class BearerKeyDaoDbImpl implements BearerKeyDao {
       ...(data.tokenHash !== undefined
         ? { token: null, tokenHash: data.tokenHash, tokenPrefix: data.tokenPrefix }
         : {}),
+      ...(data.tokenEncrypted !== undefined ? { tokenEncrypted: data.tokenEncrypted || null } : {}),
       enabled: data.enabled,
       kind: data.kind,
       owner: data.owner,

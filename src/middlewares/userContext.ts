@@ -58,7 +58,10 @@ const resolveAuthenticatedUserForSse = async (req: Request): Promise<IUser | nul
   }
 
   // Bearer and forward-auth tokens are verified by the transport's bearer auth.
-  if (getBearerTokenFromHeaders(req.headers, systemConfig)) {
+  if (
+    getBearerTokenFromHeaders(req.headers, systemConfig) ||
+    (typeof req.query.key === 'string' && Boolean(req.query.key.trim()))
+  ) {
     return null;
   }
 
@@ -132,6 +135,7 @@ export const sseUserContextMiddleware = async (
           const systemConfig = await getSystemConfigDao().get();
           if (
             getBearerTokenFromHeaders(req.headers, systemConfig) ||
+            (typeof req.query.key === 'string' && Boolean(req.query.key.trim())) ||
             hasDelegatedInboundAuth(req, systemConfig)
           ) {
             next();

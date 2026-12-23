@@ -32,6 +32,10 @@ import ResourceCard from '@/components/ui/ResourceCard';
 import DeleteDialog from '@/components/ui/DeleteDialog';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import CopyClientConfigDialog from '@/components/ui/CopyClientConfigDialog';
+import EndpointCopyMenu from '@/components/ui/EndpointCopyMenu';
+import CopyTokenPickerDialog from '@/components/ui/CopyTokenPickerDialog';
+import ServerTokenConfigDialog from '@/components/ServerTokenConfigDialog';
+import { useServerCopyTokens } from '@/hooks/useServerCopyTokens';
 import { Select } from '@/components/ui/Select';
 import { toClientSnippetTarget, type ClientSnippetTarget } from '@/utils/mcpClientSnippets';
 import { copyText } from '@/utils/clipboard';
@@ -189,6 +193,11 @@ const ServerCard = ({
   const [showReinstallDialog, setShowReinstallDialog] = useState(false);
   const [showOAuthDisconnectDialog, setShowOAuthDisconnectDialog] = useState(false);
   const [clientConfigTarget, setClientConfigTarget] = useState<ClientSnippetTarget | null>(null);
+  const [tokenPickerMode, setTokenPickerMode] = useState<'key-url' | 'bearer-json' | null>(null);
+  const [initialPickerTokenId, setInitialPickerTokenId] = useState('');
+  const [tokenConfigOpen, setTokenConfigOpen] = useState(false);
+  const [tokenCopyBusy, setTokenCopyBusy] = useState(false);
+  const tokenCopyLockRef = useRef(false);
   const [isToggling, setIsToggling] = useState(false);
   const [isUpdatingVisibility, setIsUpdatingVisibility] = useState(false);
   const [isReloading, setIsReloading] = useState(false);
@@ -553,6 +562,81 @@ const ServerCard = ({
       ok ? 'success' : 'error',
     );
   };
+
+  const {
+    tokens: copyTokens,
+    loadTokens,
+    resolveToken,
+    createTokenKey,
+  } = useServerCopyTokens(server);
+
+  const buildTokenSnippet = (mode: 'key-url' | 'bearer-json', token: string): string => {
+    if (mode === 'key-url') return `${serverEndpoint}?key=${token}`;
+    return JSON.stringify(
+      {
+        mcpServers: {
+          [server.name]: {
+            url: serverEndpoint,
+            headers: { Authorization: `Bearer ${token}` },
+          },
+        },
+      },
+      null,
+      2,
+    );
+  };
+
+  const rememberStorageKey = `mcphub:copy-token-choice:${auth.user?.username || 'default'}`;
+
+  const startTokenCopy = async (mode: 'key-url' | 'bearer-json') => {
+    if (tokenCopyLockRef.current) return;
+    tokenCopyLockRef.current = true;
+    setTokenCopyBusy(true);
+    try {
+      const keys = await loadTokens();
+      if (keys.length === 0) {
+        const created = await createTokenKey();
+        const ok = await copyText(buildTokenSnippet(mode, created.token));
+        if (!ok) throw new Error(t('common.copyFailed'));
+        showToast(
+          t('serverCopy.autoCreatedAndCopied', { name: created.name }),
+          'success',
+        );
+        return;
+      }
+      if (keys.length === 1) {
+        const token = await resolveToken(keys[0].id);
+        const ok = await copyText(buildTokenSnippet(mode, token));
+        if (!ok) throw new Error(t('common.copyFailed'));
+        showToast(t('serverCopy.copiedWithKey', { name: keys[0].name }), 'success');
+        return;
+      }
+      const savedId = localStorage.getItem(rememberStorageKey) || '';
+      setInitialPickerTokenId(
+        keys.some((item) => item.id === savedId) ? savedId : keys[0].id,
+      );
+      setTokenPickerMode(mode);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t('common.copyFailed'), 'error');
+    } finally {
+      tokenCopyLockRef.current = false;
+      setTokenCopyBusy(false);
+    }
+  };
+
+  const openTokenTemplates = async () => {
+    try {
+      await loadTokens();
+      setTokenConfigOpen(true);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t('serverCopy.loadKeysFailed'), 'error');
+    }
+  };
+
+  const pickerModeLabel =
+    tokenPickerMode === 'key-url'
+      ? t('copyMenu.keyUrl', { defaultValue: '复制 URL（带 ?key= token）' })
+      : t('copyMenu.bearerConfig', { defaultValue: '复制通用 mcp.json（Bearer）' });
   const translateVisibility = (key: string, options?: { defaultValue?: string }) => t(key, options);
   const visibility = getServerVisibilityDisplay(
     translateVisibility,
@@ -1169,23 +1253,16 @@ const ServerCard = ({
 
               {/* Endpoint inline, pushed to the right */}
               <div className="ml-auto max-w-full flex-shrink-0 flex items-center justify-end gap-1.5 flex-wrap">
-                <div className="hub-endpoint" style={{ height: 26 }}>
-                  <div className="hub-endpoint-label">/mcp/</div>
-                  <div className="hub-endpoint-url" title={serverEndpoint} style={{ maxWidth: 200 }}>
-                    {server.name}
-                  </div>
-                  <button
-                    type="button"
-                    className="hub-endpoint-copy"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void copyEndpoint(serverEndpoint);
-                    }}
-                    title={t('common.copyUrl')}
-                  >
-                    <Copy size={12} />
-                  </button>
-                </div>
+                <EndpointCopyMenu
+                  url={serverEndpoint}
+                  label={server.name}
+                  prefix="/mcp/"
+                  busy={tokenCopyBusy}
+                  onCopyUrl={() => copyEndpoint(serverEndpoint)}
+                  onCopyKeyUrl={() => startTokenCopy('key-url')}
+                  onCopyBearerConfig={() => startTokenCopy('bearer-json')}
+                  onOpenTemplates={() => void openTokenTemplates()}
+                />
                 <div className="hub-endpoint" style={{ height: 26 }}>
                   <div className="hub-endpoint-label">/openapi/</div>
                   <div
@@ -1312,6 +1389,47 @@ const ServerCard = ({
         isOpen={clientConfigTarget !== null}
         target={clientConfigTarget}
         onClose={() => setClientConfigTarget(null)}
+      />
+
+      <CopyTokenPickerDialog
+        isOpen={tokenPickerMode !== null}
+        onClose={() => setTokenPickerMode(null)}
+        modeLabel={pickerModeLabel}
+        targetLabel={serverEndpoint}
+        tokens={copyTokens}
+        initialTokenId={initialPickerTokenId}
+        previewText={(token) =>
+          buildTokenSnippet(tokenPickerMode || 'bearer-json', token)
+        }
+        resolveToken={resolveToken}
+        onConfirm={async (tokenId, token, remember) => {
+          if (remember) {
+            localStorage.setItem(rememberStorageKey, tokenId);
+          } else {
+            localStorage.removeItem(rememberStorageKey);
+          }
+          const ok = await copyText(
+            buildTokenSnippet(tokenPickerMode || 'bearer-json', token),
+          );
+          if (!ok) {
+            showToast(t('common.copyFailed'), 'error');
+            return;
+          }
+          showToast(t('common.copySuccess'), 'success');
+        }}
+      />
+
+      <ServerTokenConfigDialog
+        isOpen={tokenConfigOpen}
+        onClose={() => setTokenConfigOpen(false)}
+        serverName={server.name}
+        endpointUrl={serverEndpoint}
+        tokens={copyTokens}
+        resolveToken={resolveToken}
+        onCreateNewToken={async () => {
+          const created = await createTokenKey();
+          return { id: created.id, token: created.token };
+        }}
       />
 
       <DeleteDialog

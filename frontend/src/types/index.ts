@@ -651,6 +651,7 @@ export interface BearerKey {
   id: string;
   name: string;
   token: string;
+  hasCopyablePlaintext?: boolean;
   enabled: boolean;
   kind?: BearerKeyKind;
   owner?: string;

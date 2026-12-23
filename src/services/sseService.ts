@@ -663,12 +663,16 @@ export const validateBearerAuth = async (
 
   const authHeader = getBearerAuthHeaderValue(req.headers, systemConfig);
   const hasBearerHeader = parseBearerAuthorization(authHeader) !== null;
+  const queryKeyParam = req.query?.key;
+  const queryKeyToken =
+    typeof queryKeyParam === 'string' && queryKeyParam.trim() ? queryKeyParam.trim() : null;
+  const hasCredential = hasBearerHeader || Boolean(queryKeyToken);
   const standardAuthHeader = getBearerAuthHeaderValue(req.headers, null);
   const hostedAuthHeader =
     parseBearerAuthorization(standardAuthHeader) !== null ? standardAuthHeader : authHeader;
   const presentedToken = hasBearerHeader
     ? getBearerTokenFromHeaders(req.headers, systemConfig)
-    : null;
+    : queryKeyToken;
 
   if (isHostedModeEnabled()) {
     const hostedToken = parseBearerAuthorization(hostedAuthHeader);
@@ -765,7 +769,7 @@ export const validateBearerAuth = async (
   }
 
   if (!enableBearerAuth) {
-    if (!hasBearerHeader) {
+    if (!hasCredential) {
       return { valid: true };
     }
 
@@ -807,6 +811,10 @@ export const validateBearerAuth = async (
         : { valid: true };
     }
 
+    if (!hasBearerHeader) {
+      return { valid: true };
+    }
+
     const oauthUser = await resolveOAuthUserFromToken(
       token,
       resolveExpectedResourceForRequest(req, systemConfig, allowLegacySseSessionResource),
@@ -825,7 +833,7 @@ export const validateBearerAuth = async (
     return { valid: true };
   }
 
-  if (!hasBearerHeader) {
+  if (!hasCredential) {
     return { valid: false, reason: 'missing' };
   }
 
@@ -879,6 +887,11 @@ export const validateBearerAuth = async (
       matchingKey,
       await attachExcludedServerNames(matchingKey, userKeyResult),
     );
+  }
+
+  if (!hasBearerHeader) {
+    logger.warn('Query key authentication failed: token did not match any enabled bearer key');
+    return { valid: false, reason: 'invalid' };
   }
 
   const oauthUser = await resolveOAuthUserFromToken(
