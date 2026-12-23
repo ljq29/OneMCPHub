@@ -22,7 +22,7 @@ RUN set -eux; \
       sed -i 's|http://deb.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g; s|http://security.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g' /etc/apt/sources.list; \
     fi; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates curl git procps tini; \
+    apt-get install -y --no-install-recommends ca-certificates curl git procps tini unzip; \
     rm -rf /var/lib/apt/lists/*; \
     python -m venv /app/.venv; \
     /app/.venv/bin/pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple mcp-proxy==0.15.3
@@ -38,6 +38,18 @@ COPY --from=ghcr.nju.edu.cn/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 # themselves stay in the persistent /home/mcp/.cache/ms-playwright volume.
 RUN npx -y playwright@latest install-deps chromium \
  && rm -rf /root/.npm /var/lib/apt/lists/*
+
+# Playwright MCP defaults to the system Chrome channel (/opt/google/chrome/chrome).
+# Install Chrome for Testing from the npmmirror binary mirror.
+ARG CHROME_VERSION=159.0.8154.112
+RUN set -eux; \
+    curl -fsSL "https://registry.npmmirror.com/-/binary/chrome-for-testing/${CHROME_VERSION}/linux64/chrome-linux64.zip" -o /tmp/chrome.zip; \
+    mkdir -p /tmp/chrome-extract /opt/google/chrome; \
+    unzip -q /tmp/chrome.zip -d /tmp/chrome-extract; \
+    cp -a /tmp/chrome-extract/chrome-linux64/. /opt/google/chrome/; \
+    chmod -R a+rX /opt/google/chrome; \
+    rm -rf /tmp/chrome.zip /tmp/chrome-extract; \
+    /opt/google/chrome/chrome --version
 
 RUN useradd --create-home --uid 1000 --shell /bin/bash mcp \
  && mkdir -p /home/mcp/.npm /home/mcp/.cache/uv /home/mcp/.cache/ms-playwright \

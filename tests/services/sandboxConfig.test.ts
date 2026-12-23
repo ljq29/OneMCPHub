@@ -210,6 +210,7 @@ describe('sandbox config', () => {
       MemorySwap: 1024 * 1024 * 1024,
       NanoCpus: 1_500_000_000,
       PidsLimit: 256,
+      ShmSize: 256 * 1024 * 1024,
       CapDrop: ['ALL'],
       SecurityOpt: ['no-new-privileges:true'],
       ReadonlyRootfs: true,

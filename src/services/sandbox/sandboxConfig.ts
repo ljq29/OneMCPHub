@@ -229,6 +229,7 @@ export const buildSandboxSpec = (
       MemorySwap: memoryBytes,
       NanoCpus: Math.round(cpus * 1e9),
       PidsLimit: settings.pidsLimit,
+      ShmSize: 256 * 1024 * 1024,
       CapDrop: ['ALL'],
       SecurityOpt: ['no-new-privileges:true'],
       ReadonlyRootfs: true,
