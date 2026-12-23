@@ -312,7 +312,9 @@ change.
 | `MCP_SANDBOX_DEFAULT_CPUS` | `1` | Default per-sandbox CPU limit in cores. Override with `sandbox.cpus`. |
 | `MCP_SANDBOX_PIDS_LIMIT` | `256` | Maximum number of processes inside each sandbox container. |
 | `MCP_SANDBOX_DEFAULT` | `false` | Whether stdio servers without an explicit `sandbox` setting run in a sandbox by default. `sandbox: true/false` on the server always overrides this. |
-| `MCP_SANDBOX_START_TIMEOUT_MS` | `20000` | How long the hub waits for a new sandbox container's MCP endpoint to accept connections. |
+| `MCP_SANDBOX_START_TIMEOUT_MS` | `60000` | How long the hub waits for a new sandbox container's MCP endpoint to accept connections. |
+
+The sandbox image and containers default to Chinese package mirrors (`registry.npmmirror.com`, `pypi.tuna.tsinghua.edu.cn`, `npmmirror.com/mirrors/playwright`); a server's own `env` can override them.
 
 Servers using personal credential slots, file staging, stdio owner grants or
 proxychains automatically fall back to local stdio execution.

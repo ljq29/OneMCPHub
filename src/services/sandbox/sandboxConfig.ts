@@ -7,6 +7,15 @@ import { hasStagedTools } from '../fileStaging/adapter.js';
 
 export const SANDBOX_CONTAINER_PORT = 8000;
 
+// Default registry/index mirrors for packages installed at runtime inside a
+// sandbox. Server-specific env overrides these.
+export const SANDBOX_DEFAULT_ENV: Record<string, string> = {
+  npm_config_registry: 'https://registry.npmmirror.com',
+  UV_DEFAULT_INDEX: 'https://pypi.tuna.tsinghua.edu.cn/simple',
+  PIP_INDEX_URL: 'https://pypi.tuna.tsinghua.edu.cn/simple',
+  PLAYWRIGHT_DOWNLOAD_HOST: 'https://npmmirror.com/mirrors/playwright',
+};
+
 export const SANDBOX_LABEL_MANAGED = 'mcphub.sandbox';
 export const SANDBOX_LABEL_SERVER = 'mcphub.server';
 export const SANDBOX_LABEL_KIND = 'mcphub.kind';
@@ -63,7 +72,7 @@ export const resolveSandboxSettings = (): SandboxSettings => {
     defaultCpus: readPositiveFloat('MCP_SANDBOX_DEFAULT_CPUS', 1, 0.1, 64),
     pidsLimit: readPositiveInt('MCP_SANDBOX_PIDS_LIMIT', 256, 16, 65536),
     defaultEnabled: readBoolean('MCP_SANDBOX_DEFAULT', false),
-    startTimeoutMs: readPositiveInt('MCP_SANDBOX_START_TIMEOUT_MS', 20_000, 1000, 600_000),
+    startTimeoutMs: readPositiveInt('MCP_SANDBOX_START_TIMEOUT_MS', 60_000, 1000, 600_000),
   };
 };
 
@@ -153,7 +162,7 @@ export const buildSandboxSpec = (
   const command = (config.command ?? '').trim();
   const args = (config.args ?? []).map((arg) => String(arg));
 
-  const envEntries: Record<string, string> = {};
+  const envEntries: Record<string, string> = { ...SANDBOX_DEFAULT_ENV };
   for (const [key, value] of Object.entries(env)) {
     if (typeof value === 'string' && key.trim().length > 0) envEntries[key] = value;
   }

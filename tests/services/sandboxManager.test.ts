@@ -83,7 +83,7 @@ describe('SandboxService', () => {
       expect.stringContaining('mcphub-sandbox-'),
       expect.objectContaining({
         Image: 'sandbox:test',
-        Env: ['TZ=UTC'],
+        Env: expect.arrayContaining(['TZ=UTC']),
         HostConfig: expect.objectContaining({ Memory: 512 * 1024 * 1024, CapDrop: ['ALL'] }),
       }),
     );

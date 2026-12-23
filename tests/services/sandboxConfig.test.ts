@@ -1,4 +1,5 @@
 import {
+  SANDBOX_DEFAULT_ENV,
   buildSandboxSpec,
   resolveSandboxDecision,
   resolveSandboxSettings,
@@ -185,7 +186,16 @@ describe('sandbox config', () => {
       '-y',
       '@modelcontextprotocol/server-time',
     ]);
-    expect(cfg.Env).toEqual(['TZ=Asia/Shanghai', 'NPM_TOKEN=secret']);
+    expect(cfg.Env).toEqual(
+      expect.arrayContaining([
+        'TZ=Asia/Shanghai',
+        'NPM_TOKEN=secret',
+        'npm_config_registry=https://registry.npmmirror.com',
+        'UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple',
+        'PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple',
+        'PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright',
+      ]),
+    );
     expect(cfg.User).toBe('1000:1000');
     expect(cfg.WorkingDir).toBe('/home/mcp');
     expect(cfg.ExposedPorts).toEqual({ '8000/tcp': {} });
@@ -218,6 +228,18 @@ describe('sandbox config', () => {
       'mcphub.server': 'fetch',
       'mcphub.kind': 'home',
     });
+  });
+
+  it('lets server env override default mirrors', () => {
+    const spec = buildSandboxSpec('fetch', { ...baseConfig, sandbox: true }, baseSettings, {
+      npm_config_registry: 'https://registry.example.test',
+    });
+    const cfg = spec.createConfig as any;
+    expect(cfg.Env).toContain('npm_config_registry=https://registry.example.test');
+    expect(cfg.Env).not.toContain('npm_config_registry=https://registry.npmmirror.com');
+    expect(cfg.Env).toContain(
+      `UV_DEFAULT_INDEX=${'https://pypi.tuna.tsinghua.edu.cn/simple'}`,
+    );
   });
 
   it('changes config hash when env, args, or resource limits change', () => {
