@@ -566,7 +566,9 @@
     "sandboxCpus": "CPU 限制（核）",
     "sandboxCpusPlaceholder": "1",
     "sandboxTag": "沙箱",
-    "sandboxTagTitle": "在隔离的沙箱容器中运行"
+    "sandboxTagTitle": "在 DinD 沙箱容器中运行",
+    "sandboxLocalTag": "本地",
+    "sandboxLocalTagTitle": "在 mcphub 容器内本地运行"
   },
   "status": {
     "requestScoped": "按请求连接",

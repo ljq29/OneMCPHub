@@ -566,7 +566,9 @@
     "sandboxCpus": "CPU limit (cores)",
     "sandboxCpusPlaceholder": "1",
     "sandboxTag": "Sandbox",
-    "sandboxTagTitle": "Runs in an isolated sandbox container"
+    "sandboxTagTitle": "Runs in an isolated DinD sandbox container",
+    "sandboxLocalTag": "Local",
+    "sandboxLocalTagTitle": "Runs locally inside the mcphub container"
   },
   "status": {
     "requestScoped": "Per-request connection",

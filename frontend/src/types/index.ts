@@ -404,6 +404,7 @@ export interface Server {
   name: string;
   protocolVersion?: string;
   requestScoped?: boolean;
+  sandboxed?: boolean;
   version?: string;
   owner?: string;
   visibility?: 'private' | 'group' | 'public';
