@@ -457,6 +457,166 @@ export const RuntimeSection: React.FC<RuntimeSectionProps> = ({
 
       {serverType === 'stdio' && (
         <SectionCard
+          title={t('server.sandboxTitle', 'Container Sandbox')}
+          description={t(
+            'server.sandboxDescription',
+            'Run this stdio server inside an isolated Docker sandbox container with its own memory, CPU, filesystem and network limits. Requires the hub sandbox runtime to be enabled.',
+          )}
+        >
+          <div className="space-y-3">
+            <div>
+              <FieldLabel htmlFor="sandboxMode">
+                {t('server.sandboxModeLabel', 'Sandbox mode')}
+              </FieldLabel>
+              <Select
+                id="sandboxMode"
+                className="w-full max-w-[280px]"
+                value={
+                  formData.sandbox === undefined
+                    ? ''
+                    : formData.sandbox === false
+                      ? 'false'
+                      : 'true'
+                }
+                onChange={(nextValue) => {
+                  onFieldMutated();
+                  setFormData((prev) => {
+                    if (nextValue === '') return { ...prev, sandbox: undefined };
+                    if (nextValue === 'false') return { ...prev, sandbox: false };
+                    const current =
+                      typeof prev.sandbox === 'object' && prev.sandbox !== null
+                        ? prev.sandbox
+                        : undefined;
+                    return { ...prev, sandbox: current ?? true };
+                  });
+                }}
+                options={[
+                  {
+                    value: '',
+                    label: t('server.sandboxModeDefault', 'Follow global default'),
+                  },
+                  { value: 'true', label: t('server.sandboxModeEnabled', 'Enabled (sandboxed)') },
+                  { value: 'false', label: t('server.sandboxModeDisabled', 'Disabled (local)') },
+                ]}
+              />
+            </div>
+
+            {formData.sandbox !== undefined && formData.sandbox !== false && (
+              <div className="pl-0 grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                <div className="md:col-span-3">
+                  <FieldLabel htmlFor="sandboxImage">
+                    {t('server.sandboxImage', 'Sandbox image (optional)')}
+                  </FieldLabel>
+                  <input
+                    id="sandboxImage"
+                    type="text"
+                    className={`${FORM_CONTROL_CLASS} hub-mono`}
+                    placeholder={t('server.sandboxImagePlaceholder', 'Default sandbox image')}
+                    value={
+                      typeof formData.sandbox === 'object' && formData.sandbox !== null
+                        ? (formData.sandbox.image ?? '')
+                        : ''
+                    }
+                    onChange={(e) => {
+                      onFieldMutated();
+                      const nextImage = e.target.value.trim();
+                      setFormData((prev) => {
+                        const current =
+                          typeof prev.sandbox === 'object' && prev.sandbox !== null
+                            ? { ...prev.sandbox }
+                            : {};
+                        if (nextImage) current.image = nextImage;
+                        else delete current.image;
+                        return {
+                          ...prev,
+                          sandbox: Object.keys(current).length > 0 ? current : true,
+                        };
+                      });
+                    }}
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="sandboxMemoryMb">
+                    {t('server.sandboxMemoryMb', 'Memory limit (MiB)')}
+                  </FieldLabel>
+                  <input
+                    id="sandboxMemoryMb"
+                    type="number"
+                    min={32}
+                    max={65536}
+                    step={64}
+                    className={`${FORM_CONTROL_CLASS} hub-mono`}
+                    placeholder={t('server.sandboxMemoryPlaceholder', '512')}
+                    value={
+                      typeof formData.sandbox === 'object' &&
+                      formData.sandbox !== null &&
+                      formData.sandbox.memoryMb !== undefined
+                        ? formData.sandbox.memoryMb
+                        : ''
+                    }
+                    onChange={(e) => {
+                      onFieldMutated();
+                      const raw = e.target.value;
+                      setFormData((prev) => {
+                        const current =
+                          typeof prev.sandbox === 'object' && prev.sandbox !== null
+                            ? { ...prev.sandbox }
+                            : {};
+                        if (raw === '') delete current.memoryMb;
+                        else current.memoryMb = Number(raw);
+                        return {
+                          ...prev,
+                          sandbox: Object.keys(current).length > 0 ? current : true,
+                        };
+                      });
+                    }}
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="sandboxCpus">
+                    {t('server.sandboxCpus', 'CPU limit (cores)')}
+                  </FieldLabel>
+                  <input
+                    id="sandboxCpus"
+                    type="number"
+                    min={0.1}
+                    max={64}
+                    step={0.1}
+                    className={`${FORM_CONTROL_CLASS} hub-mono`}
+                    placeholder={t('server.sandboxCpusPlaceholder', '1')}
+                    value={
+                      typeof formData.sandbox === 'object' &&
+                      formData.sandbox !== null &&
+                      formData.sandbox.cpus !== undefined
+                        ? formData.sandbox.cpus
+                        : ''
+                    }
+                    onChange={(e) => {
+                      onFieldMutated();
+                      const raw = e.target.value;
+                      setFormData((prev) => {
+                        const current =
+                          typeof prev.sandbox === 'object' && prev.sandbox !== null
+                            ? { ...prev.sandbox }
+                            : {};
+                        if (raw === '') delete current.cpus;
+                        else current.cpus = Number(raw);
+                        return {
+                          ...prev,
+                          sandbox: Object.keys(current).length > 0 ? current : true,
+                        };
+                      });
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </SectionCard>
+      )}
+
+      {serverType === 'stdio' && (
+        <SectionCard
           title={t('server.stagingTitle')}
           action={
             useStandaloneStagingSave ? (

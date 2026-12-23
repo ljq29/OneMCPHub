@@ -712,12 +712,19 @@ export interface PendingPersonalOAuthContinuation {
 
 export type ServerValueKeys = Partial<Record<'env' | 'headers', string[]>>;
 
+export interface ServerSandboxConfig {
+  image?: string; // Override the sandbox container image
+  memoryMb?: number; // Container memory limit in MiB
+  cpus?: number; // Container CPU limit in cores (e.g. 0.5, 1, 2)
+}
+
 export interface ServerConfig {
   /** Set by the hub for stdio configured by a non-admin. */
   requiresStdioOwnerGrant?: boolean;
   id?: string; // Stable policy identity; runtime routing remains name-based.
   credentialTemplate?: CredentialSlot[]; // Metadata only; every slot requires a personal binding.
   staging?: ServerStagingConfig; // Server-level file staging trust (#1056); adapter required, shared is admin-only.
+  sandbox?: boolean | ServerSandboxConfig; // Run this stdio server in an isolated sandbox container
   type?: 'stdio' | 'sse' | 'streamable-http' | 'openapi' | 'graphql'; // Type of server
   displayName?: string; // Optional human-readable display name (e.g. Chinese)
   description?: string; // Optional server note/description for management UI

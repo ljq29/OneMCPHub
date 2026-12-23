@@ -94,6 +94,9 @@ export class Server {
   staging?: import('../../types/index.js').ServerStagingConfig;
 
   @Column({ type: 'text', nullable: true, transformer: emptySafeJsonTransformer })
+  sandbox?: import('../../types/index.js').ServerConfig['sandbox'];
+
+  @Column({ type: 'text', nullable: true, transformer: emptySafeJsonTransformer })
   prompts?: Record<string, { enabled: boolean; description?: string }>;
 
   @Column({ type: 'text', nullable: true, transformer: emptySafeJsonTransformer })

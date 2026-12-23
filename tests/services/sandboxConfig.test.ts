@@ -1,0 +1,244 @@
+import {
+  buildSandboxSpec,
+  resolveSandboxDecision,
+  resolveSandboxSettings,
+  sandboxAuthToken,
+  sandboxSlug,
+  shouldRunInSandbox,
+  type SandboxSettings,
+} from '../../src/services/sandbox/sandboxConfig.js';
+import { parseDockerEndpoint } from '../../src/services/sandbox/dockerClient.js';
+import type { ServerConfig } from '../../src/types/index.js';
+
+const baseSettings: SandboxSettings = {
+  enabled: true,
+  dockerHost: 'unix:///var/run/mcphub-dind/docker.sock',
+  image: 'ghcr.io/ljq29/onemcphub-sandbox:latest',
+  host: 'mcphub-dind',
+  defaultMemoryMb: 512,
+  defaultCpus: 1,
+  pidsLimit: 256,
+  defaultEnabled: false,
+  startTimeoutMs: 20000,
+};
+
+const baseConfig: ServerConfig = {
+  type: 'stdio',
+  command: 'npx',
+  args: ['-y', '@modelcontextprotocol/server-time'],
+  env: { TZ: 'Asia/Shanghai' },
+};
+
+describe('sandbox config', () => {
+  const originalEnv = { ...process.env };
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+  });
+
+  it('resolves defaults and parses env overrides', () => {
+    delete process.env.MCP_SANDBOX_ENABLED;
+    delete process.env.MCP_SANDBOX_IMAGE;
+    const defaults = resolveSandboxSettings();
+    expect(defaults.enabled).toBe(false);
+    expect(defaults.dockerHost).toBe('unix:///var/run/mcphub-dind/docker.sock');
+    expect(defaults.host).toBe('mcphub-dind');
+    expect(defaults.defaultMemoryMb).toBe(512);
+    expect(defaults.defaultCpus).toBe(1);
+
+    process.env.MCP_SANDBOX_ENABLED = 'true';
+    process.env.MCP_SANDBOX_IMAGE = 'custom/sandbox:1';
+    process.env.MCP_SANDBOX_HOST = 'http://127.0.0.1/';
+    process.env.MCP_SANDBOX_DEFAULT_MEMORY_MB = '1024';
+    process.env.MCP_SANDBOX_DEFAULT_CPUS = '1.5';
+    process.env.MCP_SANDBOX_PIDS_LIMIT = '128';
+    process.env.MCP_SANDBOX_DEFAULT = '1';
+    const custom = resolveSandboxSettings();
+    expect(custom).toMatchObject({
+      enabled: true,
+      image: 'custom/sandbox:1',
+      host: '127.0.0.1',
+      defaultMemoryMb: 1024,
+      defaultCpus: 1.5,
+      pidsLimit: 128,
+      defaultEnabled: true,
+    });
+  });
+
+  it('parses unix and tcp docker hosts', () => {
+    expect(parseDockerEndpoint('unix:///run/dind/docker.sock')).toEqual({
+      socketPath: '/run/dind/docker.sock',
+    });
+    expect(parseDockerEndpoint('tcp://mcphub-dind:2375')).toEqual({
+      host: 'mcphub-dind',
+      port: 2375,
+      protocol: 'http:',
+    });
+    expect(parseDockerEndpoint('/var/run/docker.sock')).toEqual({
+      socketPath: '/var/run/docker.sock',
+    });
+  });
+
+  it('decides eligibility from env, per-server option and unsupported features', () => {
+    expect(resolveSandboxDecision(baseConfig, { ...baseSettings, enabled: false })).toEqual({
+      enabled: false,
+      reason: 'runtime-disabled',
+    });
+    expect(resolveSandboxDecision(baseConfig, baseSettings)).toEqual({
+      enabled: false,
+      reason: 'config-disabled',
+    });
+    expect(
+      resolveSandboxDecision({ ...baseConfig, sandbox: true }, baseSettings),
+    ).toEqual({ enabled: true });
+    expect(
+      resolveSandboxDecision({ ...baseConfig, sandbox: { memoryMb: 1024 } }, baseSettings),
+    ).toEqual({ enabled: true });
+    expect(
+      resolveSandboxDecision(baseConfig, { ...baseSettings, defaultEnabled: true }),
+    ).toEqual({ enabled: true });
+    expect(
+      resolveSandboxDecision({ ...baseConfig, sandbox: false }, { ...baseSettings, defaultEnabled: true }),
+    ).toEqual({ enabled: false, reason: 'config-disabled' });
+
+    expect(
+      resolveSandboxDecision(
+        { ...baseConfig, sandbox: true, credentialTemplate: [{ env: 'X', target: 'env' } as any] },
+        baseSettings,
+      ),
+    ).toEqual({ enabled: false, reason: 'credential-template' });
+    expect(
+      resolveSandboxDecision({ ...baseConfig, sandbox: true, staging: { adapter: 'ssh' } }, baseSettings),
+    ).toEqual({ enabled: false, reason: 'staging' });
+    expect(
+      resolveSandboxDecision(
+        {
+          ...baseConfig,
+          sandbox: true,
+          tools: {
+            'fetch_url': { enabled: true, fileStaging: { enabled: true } },
+          },
+        } as ServerConfig,
+        baseSettings,
+      ),
+    ).toEqual({ enabled: false, reason: 'staging' });
+    expect(
+      resolveSandboxDecision({ ...baseConfig, sandbox: true, requiresStdioOwnerGrant: true }, baseSettings),
+    ).toEqual({ enabled: false, reason: 'owner-grant' });
+    expect(
+      resolveSandboxDecision(
+        { ...baseConfig, sandbox: true, proxy: { command: 'proxychains4' } as any },
+        baseSettings,
+      ),
+    ).toEqual({ enabled: false, reason: 'proxy' });
+    expect(
+      resolveSandboxDecision({ ...baseConfig, sandbox: true, url: 'https://example.com/mcp' }, baseSettings),
+    ).toEqual({ enabled: false, reason: 'not-stdio' });
+    expect(shouldRunInSandbox({ ...baseConfig, sandbox: true }, baseSettings)).toBe(true);
+  });
+
+  it('generates stable, collision-free slugs and deterministic tokens', () => {
+    expect(sandboxSlug('fetch')).toBe(sandboxSlug('fetch'));
+    expect(sandboxSlug('fetch')).not.toBe(sandboxSlug('playwright'));
+    expect(sandboxSlug('中文服务器')).toMatch(/^server-[0-9a-f]{8}$/);
+    expect(sandboxSlug('a/b c')).toMatch(/^[a-z0-9_.-]+$/);
+    expect(sandboxAuthToken('fetch')).toHaveLength(64);
+    expect(sandboxAuthToken('fetch')).toBe(sandboxAuthToken('fetch'));
+    expect(sandboxAuthToken('fetch')).not.toBe(sandboxAuthToken('playwright'));
+  });
+
+  it('builds a hardened container spec with mcp-proxy streamable HTTP args', () => {
+    const spec = buildSandboxSpec(
+      'fetch',
+      {
+        ...baseConfig,
+        sandbox: { image: 'my/sandbox:2', memoryMb: 1024, cpus: 1.5 },
+      },
+      baseSettings,
+      { TZ: 'Asia/Shanghai', NPM_TOKEN: 'secret' },
+    );
+
+    expect(spec.image).toBe('my/sandbox:2');
+    expect(spec.memoryMb).toBe(1024);
+    expect(spec.cpus).toBe(1.5);
+    expect(spec.containerName).toBe(`mcphub-sandbox-${sandboxSlug('fetch')}`);
+    expect(spec.networkName).toBe(`mcphub-sb-${sandboxSlug('fetch')}`);
+    expect(spec.volumeName).toBe(`mcphub-sandbox-home-${sandboxSlug('fetch')}`);
+
+    const cfg = spec.createConfig as any;
+    expect(cfg.Image).toBe('my/sandbox:2');
+    expect(cfg.Cmd).toEqual([
+      '--transport',
+      'streamablehttp',
+      '--host',
+      '0.0.0.0',
+      '--port',
+      '8000',
+      '--stateless',
+      '--pass-environment',
+      '--auth-bearer-token',
+      sandboxAuthToken('fetch'),
+      '--allowed-host',
+      'mcphub-dind:*',
+      '--',
+      'npx',
+      '-y',
+      '@modelcontextprotocol/server-time',
+    ]);
+    expect(cfg.Env).toEqual(['TZ=Asia/Shanghai', 'NPM_TOKEN=secret']);
+    expect(cfg.User).toBe('1000:1000');
+    expect(cfg.WorkingDir).toBe('/home/mcp');
+    expect(cfg.ExposedPorts).toEqual({ '8000/tcp': {} });
+    expect(cfg.Labels).toMatchObject({
+      'mcphub.sandbox': '1',
+      'mcphub.server': 'fetch',
+      'mcphub.kind': 'container',
+      'mcphub.config-hash': spec.configHash,
+    });
+    expect(cfg.HostConfig).toMatchObject({
+      Memory: 1024 * 1024 * 1024,
+      MemorySwap: 1024 * 1024 * 1024,
+      NanoCpus: 1_500_000_000,
+      PidsLimit: 256,
+      CapDrop: ['ALL'],
+      SecurityOpt: ['no-new-privileges:true'],
+      ReadonlyRootfs: true,
+      Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=256m' },
+      NetworkMode: spec.networkName,
+      PortBindings: { '8000/tcp': [{ HostPort: '' }] },
+      Mounts: [{ Type: 'volume', Source: spec.volumeName, Target: '/home/mcp' }],
+    });
+    expect(spec.networkLabels).toMatchObject({
+      'mcphub.sandbox': '1',
+      'mcphub.server': 'fetch',
+      'mcphub.kind': 'network',
+    });
+    expect(spec.volumeLabels).toMatchObject({
+      'mcphub.sandbox': '1',
+      'mcphub.server': 'fetch',
+      'mcphub.kind': 'home',
+    });
+  });
+
+  it('changes config hash when env, args, or resource limits change', () => {
+    const base = buildSandboxSpec('fetch', { ...baseConfig, sandbox: true }, baseSettings, {
+      TZ: 'Asia/Shanghai',
+    });
+    const envChanged = buildSandboxSpec('fetch', { ...baseConfig, sandbox: true }, baseSettings, {
+      TZ: 'UTC',
+    });
+    const argsChanged = buildSandboxSpec(
+      'fetch',
+      { ...baseConfig, sandbox: true, args: ['-y', 'other'] },
+      baseSettings,
+      { TZ: 'Asia/Shanghai' },
+    );
+    const memChanged = buildSandboxSpec(
+      'fetch',
+      { ...baseConfig, sandbox: { memoryMb: 2048 } },
+      baseSettings,
+      { TZ: 'Asia/Shanghai' },
+    );
+    expect(new Set([base.configHash, envChanged.configHash, argsChanged.configHash, memChanged.configHash]).size).toBe(4);
+  });
+});

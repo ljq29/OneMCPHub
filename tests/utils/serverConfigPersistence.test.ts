@@ -1000,3 +1000,71 @@ describe('tool-level tags persistence and tolerant reads', () => {
     expect(readStoredToolsTags('erp', null)).toBeUndefined();
   });
 });
+
+describe('sandbox configuration normalization', () => {
+  it('normalizes boolean and object sandbox settings', () => {
+    const on = normalizeServerConfigForPersistence({
+      type: 'stdio',
+      command: 'npx',
+      args: ['server'],
+      sandbox: { image: ' my/image:1 ', memoryMb: 1024, cpus: 0.5 },
+    });
+    expect(on.sandbox).toEqual({ image: 'my/image:1', memoryMb: 1024, cpus: 0.5 });
+
+    const off = normalizeServerConfigForPersistence({
+      type: 'stdio',
+      command: 'npx',
+      sandbox: false,
+    });
+    expect(off.sandbox).toBe(false);
+  });
+
+  it('rejects malformed sandbox values', () => {
+    expect(() =>
+      normalizeServerConfigForPersistence({
+        type: 'stdio',
+        command: 'npx',
+        sandbox: 'yes' as any,
+      }),
+    ).toThrow(/sandbox must be a boolean or an object/);
+    expect(() =>
+      normalizeServerConfigForPersistence({
+        type: 'stdio',
+        command: 'npx',
+        sandbox: { memoryMb: 1 } as any,
+      }),
+    ).toThrow(/sandbox\.memoryMb/);
+    expect(() =>
+      normalizeServerConfigForPersistence({
+        type: 'stdio',
+        command: 'npx',
+        sandbox: { cpus: 0 } as any,
+      }),
+    ).toThrow(/sandbox\.cpus/);
+  });
+
+  it('keeps an own sandbox key when absent so a stored value can be cleared', () => {
+    const normalized = normalizeServerConfigForPersistence({ type: 'stdio', command: 'npx' });
+    expect(Object.prototype.hasOwnProperty.call(normalized, 'sandbox')).toBe(true);
+    expect(normalized.sandbox).toBeUndefined();
+  });
+});
+
+describe('sandbox connection relevance', () => {
+  it('treats sandbox enablement and resource overrides as connection-relevant changes', () => {
+    const base = { name: 'probe', type: 'stdio' as const, command: 'npx', args: ['-y', 'tool'] };
+    expect(hasConnectionRelevantChange(base, { ...base, sandbox: true })).toBe(true);
+    expect(
+      hasConnectionRelevantChange(
+        { ...base, sandbox: true },
+        { ...base, sandbox: { memoryMb: 1024 } },
+      ),
+    ).toBe(true);
+    expect(
+      hasConnectionRelevantChange(
+        { ...base, sandbox: { memoryMb: 1024 } },
+        { ...base, sandbox: { memoryMb: 1024 } },
+      ),
+    ).toBe(false);
+  });
+});

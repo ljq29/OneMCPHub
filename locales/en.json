@@ -552,7 +552,21 @@
       "statsSummary": "{{toolCount}} tools · ~{{bytes}} of definitions · ~{{tokens}} tokens",
       "statsWarning": "This tool list alone may approach or exceed common model context windows. Consider exposing fewer operations.",
       "statsUnavailable": "The operations could not be measured. You can still continue; the server will validate them when it is submitted."
-    }
+    },
+    "sandboxTitle": "Container Sandbox",
+    "sandboxDescription": "Run this stdio server inside an isolated Docker sandbox container with its own memory, CPU, filesystem and network limits. Requires the hub sandbox runtime to be enabled.",
+    "sandboxModeLabel": "Sandbox mode",
+    "sandboxModeDefault": "Follow global default",
+    "sandboxModeEnabled": "Enabled (sandboxed)",
+    "sandboxModeDisabled": "Disabled (local)",
+    "sandboxImage": "Sandbox image (optional)",
+    "sandboxImagePlaceholder": "Use default sandbox image",
+    "sandboxMemoryMb": "Memory limit (MiB)",
+    "sandboxMemoryPlaceholder": "512",
+    "sandboxCpus": "CPU limit (cores)",
+    "sandboxCpusPlaceholder": "1",
+    "sandboxTag": "Sandbox",
+    "sandboxTagTitle": "Runs in an isolated sandbox container"
   },
   "status": {
     "requestScoped": "Per-request connection",

@@ -754,6 +754,14 @@ const ServerCard = ({
                     App
                   </span>
                 )}
+                {server.config?.sandbox !== false && server.config?.sandbox !== undefined && (
+                  <span
+                    className="hub-tag flex-shrink-0"
+                    title={t('server.sandboxTagTitle', 'Runs in an isolated sandbox container')}
+                  >
+                    {t('server.sandboxTag', 'Sandbox')}
+                  </span>
+                )}
                 {server.error && (
                   <div className="relative" ref={errorPopoverRef}>
                     <button

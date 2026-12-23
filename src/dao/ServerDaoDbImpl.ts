@@ -122,6 +122,7 @@ export class ServerDaoDbImpl implements ServerDao {
       protocolNegotiation: entity.protocolNegotiation,
       tools: entity.tools,
       staging: entity.staging,
+      sandbox: entity.sandbox,
       prompts: entity.prompts,
       resources: entity.resources,
       options,
@@ -197,6 +198,7 @@ export class ServerDaoDbImpl implements ServerDao {
     assignNullable('protocolNegotiation');
     assignNullable('tools');
     assignNullable('staging');
+    assignNullable('sandbox');
     assignNullable('prompts');
     assignNullable('resources');
     assignNullable('oauth');
@@ -349,6 +351,7 @@ export class ServerDaoDbImpl implements ServerDao {
     keepAliveInterval?: number;
     tools?: ServerConfig['tools'];
     staging?: ServerConfig['staging'];
+    sandbox?: ServerConfig['sandbox'];
     prompts?: Record<string, { enabled: boolean; description?: string }>;
     resources?: Record<string, { enabled: boolean; description?: string }>;
     options?: Record<string, any>;
@@ -402,6 +405,7 @@ export class ServerDaoDbImpl implements ServerDao {
       protocolNegotiation: server.protocolNegotiation ?? undefined,
       tools: readStoredToolsTags(server.name, server.tools),
       staging: server.staging,
+      sandbox: server.sandbox ?? undefined,
       prompts: server.prompts,
       resources: server.resources,
       options,

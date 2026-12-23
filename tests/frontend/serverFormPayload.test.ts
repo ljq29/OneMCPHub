@@ -843,3 +843,35 @@ describe('buildServerPayload tags (#1506)', () => {
     expect(cleared.config.tags).toEqual([]);
   });
 });
+
+describe('sandbox form payload round-trip', () => {
+  it('sends boolean or override sandbox settings for stdio servers only', () => {
+    const { config: defaultPayload } = buildServerPayload({
+      formData: {
+        name: 'time', url: '', command: 'npx', arguments: '', args: ['-y', 'time'],
+        env: [], headers: [],
+      } as any,
+      serverType: 'stdio', envVars: [], headerVars: [],
+    });
+    expect(defaultPayload).toHaveProperty('sandbox', undefined);
+
+    const { config: enabledPayload } = buildServerPayload({
+      formData: {
+        name: 'time', url: '', command: 'npx', arguments: '', args: ['-y', 'time'],
+        env: [], headers: [],
+        sandbox: { image: 'custom/image:1', memoryMb: 1024, cpus: 0.5 },
+      } as any,
+      serverType: 'stdio', envVars: [], headerVars: [],
+    });
+    expect(enabledPayload.sandbox).toEqual({ image: 'custom/image:1', memoryMb: 1024, cpus: 0.5 });
+
+    const { config: disabledPayload } = buildServerPayload({
+      formData: {
+        name: 'remote', url: 'https://example.com/mcp', command: '', arguments: '',
+        env: [], headers: [], sandbox: true,
+      } as any,
+      serverType: 'streamable-http', envVars: [], headerVars: [],
+    });
+    expect(disabledPayload).toHaveProperty('sandbox', undefined);
+  });
+});

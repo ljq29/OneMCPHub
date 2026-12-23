@@ -224,6 +224,12 @@ export interface MyCredentialBinding {
 }
 
 // Server config types
+export interface ServerSandboxConfig {
+  image?: string;
+  memoryMb?: number;
+  cpus?: number;
+}
+
 export interface ServerConfig {
   id?: string;
   credentialTemplate?: CredentialSlot[];
@@ -260,6 +266,7 @@ export interface ServerConfig {
   idleTimeoutMs?: number; // Milliseconds of inactivity before shutting down (default: 300_000)
   tools?: Record<string, { enabled: boolean; description?: string; tags?: string[]; hiddenParams?: string[]; fileStaging?: { enabled: boolean; inputParams?: string[]; outputParams?: string[] } }>; // Tool-specific configurations with enable/disable state and custom descriptions
   staging?: { shared?: boolean; adapter?: 'ssh' }; // File staging trust (#1056)
+  sandbox?: boolean | ServerSandboxConfig; // Run this stdio server in an isolated sandbox container
   prompts?: Record<string, { enabled: boolean; description?: string }>; // Prompt-specific configurations with enable/disable state and custom descriptions
   resources?: Record<string, { enabled: boolean; description?: string }>; // Resource-specific configurations with enable/disable state and custom descriptions
   options?: {
@@ -497,6 +504,7 @@ export interface ServerFormData {
   // yet, but saving any other field must not silently disable staging.
   tools?: ServerConfig['tools'];
   staging?: ServerConfig['staging'];
+  sandbox?: boolean | ServerSandboxConfig;
   keepAlive?: {
     enabled?: boolean;
     interval?: number;

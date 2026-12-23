@@ -172,6 +172,11 @@ export {
 } from './mcpStdioLifecycle.js';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import {
+  isSandboxRuntimeEnabled,
+  shouldRunInSandbox,
+} from './sandbox/sandboxConfig.js';
+import { cleanupOrphanSandboxes, ensureSandbox, removeSandbox } from './sandbox/sandboxManager.js';
+import {
   type Client,
   SSEClientTransport,
   StreamableHTTPClientTransport,
@@ -2461,6 +2466,67 @@ export const createTransportFromConfig = async (
       );
     }
 
+    if (shouldRunInSandbox(conf)) {
+      const systemConfigDao = getSystemConfigDao();
+      const sandboxSystemConfig = await systemConfigDao.get();
+      // Only the server's own configured env crosses into the sandbox: hub secrets
+      // (JWT_SECRET, DB credentials, encryption keys) must never be inherited.
+      const sandboxEnv: Record<string, string> = { ...(conf.env ?? {}) };
+      if (
+        sandboxSystemConfig?.install?.pythonIndexUrl &&
+        (conf.command === 'uvx' || conf.command === 'uv' || conf.command === 'python')
+      ) {
+        sandboxEnv.UV_DEFAULT_INDEX = sandboxSystemConfig.install.pythonIndexUrl;
+      }
+      if (
+        sandboxSystemConfig?.install?.npmRegistry &&
+        (conf.command === 'npm' ||
+          conf.command === 'npx' ||
+          conf.command === 'pnpm' ||
+          conf.command === 'yarn' ||
+          conf.command === 'node')
+      ) {
+        sandboxEnv.npm_config_registry = sandboxSystemConfig.install.npmRegistry;
+      }
+      let sandboxHandle;
+      try {
+        sandboxHandle = await ensureSandbox(name, conf, sandboxEnv);
+      } catch (error) {
+        withServerLogContext(name, () =>
+          logger.error('Failed to prepare sandbox container', {
+            serverName: name,
+            error: summarizeErrorForLogging(error),
+          }),
+        );
+        throw error;
+      }
+      const sandboxOptions: StreamableHTTPClientTransportOptions = {
+        requestInit: {
+          headers: { Authorization: `Bearer ${sandboxHandle.token}` },
+        },
+      };
+      const sandboxTransport = new StreamableHTTPClientTransport(
+        new URL(sandboxHandle.url),
+        sandboxOptions,
+      );
+      const originalClose = sandboxTransport.close.bind(sandboxTransport);
+      let sandboxClosed = false;
+      sandboxTransport.close = async () => {
+        if (sandboxClosed) return;
+        sandboxClosed = true;
+        try {
+          await originalClose();
+        } catch (error) {
+          logger.warn('Error closing sandbox transport', { serverName: name, error });
+        }
+        await removeSandbox(name);
+      };
+      logger.log(
+        `Server "${name}" running in sandbox container ${sandboxHandle.containerName} (${sandboxHandle.url})`,
+      );
+      return sandboxTransport;
+    }
+
     // Stdio transport
     env['PATH'] = resolveStdioPath();
 
@@ -3027,6 +3093,17 @@ const initializeClientsForPass = async (
   let entriesPublished = false;
   if (isInit && concurrency > 0) {
     logger.log(`Connecting upstream servers with a concurrency limit of ${concurrency}`);
+  }
+
+  if (isInit && isSandboxRuntimeEnabled()) {
+    try {
+      const removed = await cleanupOrphanSandboxes();
+      if (removed > 0) logger.log(`Removed ${removed} orphaned sandbox container(s) on startup`);
+    } catch (error) {
+      logger.warn('Failed to clean up orphaned sandbox containers', {
+        error: summarizeErrorForLogging(error),
+      });
+    }
   }
 
   try {

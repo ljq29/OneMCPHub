@@ -744,6 +744,55 @@ export const applyStoredMetadataDocumentMarker = (
   return config;
 };
 
+const normalizeServerSandbox = (value: unknown): ServerConfig['sandbox'] => {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value === 'boolean') {
+    return value;
+  }
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new ServerConfigValidationError('sandbox must be a boolean or an object');
+  }
+  const raw = value as Record<string, unknown>;
+  const normalized: { image?: string; memoryMb?: number; cpus?: number } = {};
+  if (raw.image !== undefined && raw.image !== null && raw.image !== '') {
+    if (typeof raw.image !== 'string') {
+      throw new ServerConfigValidationError('sandbox.image must be a string');
+    }
+    const image = raw.image.trim();
+    if (image.length > 255) {
+      throw new ServerConfigValidationError('sandbox.image must be at most 255 characters');
+    }
+    if (image) normalized.image = image;
+  }
+  if (raw.memoryMb !== undefined && raw.memoryMb !== null) {
+    if (
+      typeof raw.memoryMb !== 'number' ||
+      !Number.isInteger(raw.memoryMb) ||
+      raw.memoryMb < 32 ||
+      raw.memoryMb > 65536
+    ) {
+      throw new ServerConfigValidationError(
+        'sandbox.memoryMb must be an integer between 32 and 65536',
+      );
+    }
+    normalized.memoryMb = raw.memoryMb;
+  }
+  if (raw.cpus !== undefined && raw.cpus !== null) {
+    if (
+      typeof raw.cpus !== 'number' ||
+      !Number.isFinite(raw.cpus) ||
+      raw.cpus < 0.1 ||
+      raw.cpus > 64
+    ) {
+      throw new ServerConfigValidationError('sandbox.cpus must be a number between 0.1 and 64');
+    }
+    normalized.cpus = raw.cpus;
+  }
+  return Object.keys(normalized).length > 0 ? normalized : true;
+};
+
 export const normalizeServerConfigForPersistence = (config: ServerConfig): ServerConfig => {
   const normalizedType = inferServerType(config);
   resolveUpstreamProtocolMode({ ...config, type: normalizedType });
@@ -811,6 +860,7 @@ export const normalizeServerConfigForPersistence = (config: ServerConfig): Serve
   }
   const tools = normalizeToolsConfig(config.tools);
   const staging = normalizeServerStaging(config.staging);
+  const sandbox = normalizeServerSandbox(config.sandbox);
 
   // Default visibility to 'private' so file-defined and freshly-created servers behave
   // identically to the pre-#817 implicit admin-only behaviour. Operators opt servers in
@@ -834,6 +884,8 @@ export const normalizeServerConfigForPersistence = (config: ServerConfig): Serve
     ...config,
     ...(tools !== undefined ? { tools } : {}),
     ...(staging !== undefined ? { staging } : {}),
+    // Always own the key so a stored sandbox setting can be cleared back to default.
+    sandbox,
     type: normalizedType,
     proxySkills:
       normalizedType === 'streamable-http' && typeof config.proxySkills === 'boolean'

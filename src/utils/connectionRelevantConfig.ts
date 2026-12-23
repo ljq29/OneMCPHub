@@ -50,6 +50,7 @@ export const CONNECTION_RELEVANT_CONFIG_FIELDS = [
   'perSessionClient',
   'credentialTemplate',
   'staging',
+  'sandbox',
   'startOnDemand',
   'idleTimeoutMs',
   'enableKeepAlive',

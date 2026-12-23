@@ -1,0 +1,379 @@
+import net from 'node:net';
+import { logger } from '../../utils/logger.js';
+import { withServerLogContext } from '../../utils/serverLogContext.js';
+import type { ServerConfig } from '../../types/index.js';
+import {
+  buildSandboxSpec,
+  resolveSandboxDecision,
+  resolveSandboxSettings,
+  SANDBOX_CONTAINER_PORT,
+  SANDBOX_LABEL_KIND,
+  SANDBOX_LABEL_MANAGED,
+  SANDBOX_LABEL_SERVER,
+  type SandboxSettings,
+} from './sandboxConfig.js';
+import {
+  DockerApiError,
+  DockerEngineClient,
+  type DockerContainerInspect,
+  type DockerContainerSummary,
+} from './dockerClient.js';
+
+export interface SandboxHandle {
+  url: string;
+  token: string;
+  containerId: string;
+  containerName: string;
+}
+
+const MANAGED_LABEL_FILTERS = [`${SANDBOX_LABEL_MANAGED}=1`];
+
+const extractAssignedPort = (inspected: DockerContainerInspect | null): number | undefined => {
+  const ports = inspected?.NetworkSettings?.Ports?.[`${SANDBOX_CONTAINER_PORT}/tcp`];
+  if (!Array.isArray(ports)) return undefined;
+  const entry = ports.find((candidate) => candidate?.HostPort);
+  const port = entry?.HostPort ? Number(entry.HostPort) : NaN;
+  return Number.isInteger(port) && port > 0 ? port : undefined;
+};
+
+const waitForTcp = (host: string, port: number, timeoutMs: number): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const deadline = Date.now() + timeoutMs;
+    let lastError: Error | undefined;
+    const attempt = () => {
+      const socket = net.connect({ host, port });
+      let settled = false;
+      const cleanup = () => {
+        socket.removeAllListeners();
+        socket.destroy();
+      };
+      socket.setTimeout(2000);
+      socket.once('connect', () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve();
+      });
+      const retry = (error?: Error) => {
+        if (settled) return;
+        settled = true;
+        lastError = error;
+        cleanup();
+        if (Date.now() >= deadline) {
+          reject(
+            new Error(
+              `Sandbox endpoint ${host}:${port} did not become reachable within ${timeoutMs}ms${
+                lastError ? `: ${lastError.message}` : ''
+              }`,
+            ),
+          );
+        } else {
+          const timer = setTimeout(attempt, 150);
+          timer.unref?.();
+        }
+      };
+      socket.once('error', retry);
+      socket.once('timeout', () => retry(new Error('connect timeout')));
+    };
+    attempt();
+  });
+
+export class SandboxService {
+  private client: DockerEngineClient;
+  private settings: SandboxSettings;
+  private waitForReady: (host: string, port: number, timeoutMs: number) => Promise<void>;
+  private locks = new Map<string, Promise<unknown>>();
+  private logFollowers = new Map<string, () => void>();
+
+  constructor(
+    client: DockerEngineClient,
+    settings: SandboxSettings,
+    waitForReady: (host: string, port: number, timeoutMs: number) => Promise<void> = waitForTcp,
+  ) {
+    this.client = client;
+    this.settings = settings;
+    this.waitForReady = waitForReady;
+  }
+
+  private withLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.locks.get(name) ?? Promise.resolve();
+    const run = previous.then(fn, fn);
+    const settled = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    const tracked = settled.finally(() => {
+      if (this.locks.get(name) === tracked) this.locks.delete(name);
+    });
+    this.locks.set(name, tracked);
+    return run;
+  }
+
+  private async findContainersForServer(name: string): Promise<DockerContainerSummary[]> {
+    const containers = await this.client.listContainers(MANAGED_LABEL_FILTERS);
+    return containers.filter(
+      (container) =>
+        container.Labels?.[SANDBOX_LABEL_MANAGED] === '1' &&
+        container.Labels?.[SANDBOX_LABEL_SERVER] === name &&
+        (container.Labels?.[SANDBOX_LABEL_KIND] ?? 'container') === 'container',
+    );
+  }
+
+  private async removeNetworksForServer(name: string): Promise<void> {
+    const networks = await this.client
+      .listNetworks(MANAGED_LABEL_FILTERS)
+      .catch(() => []);
+    for (const network of networks) {
+      if (
+        network.Labels?.[SANDBOX_LABEL_MANAGED] === '1' &&
+        network.Labels?.[SANDBOX_LABEL_SERVER] === name &&
+        network.Labels?.[SANDBOX_LABEL_KIND] === 'network'
+      ) {
+        await this.client.removeNetwork(network.Id).catch((error) => {
+          logger.warn('Failed to remove sandbox network', { serverName: name, error });
+        });
+      }
+    }
+  }
+
+  private stopLogFollower(containerId: string): void {
+    const stop = this.logFollowers.get(containerId);
+    if (stop) {
+      this.logFollowers.delete(containerId);
+      try {
+        stop();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private attachLogFollower(serverName: string, containerId: string): void {
+    if (this.logFollowers.has(containerId)) return;
+    const follower = this.client.followContainerLogs(containerId, (line) => {
+      withServerLogContext(serverName, () =>
+        logger.log('Upstream server stderr', JSON.stringify({ serverName, message: line })),
+      );
+    });
+    this.logFollowers.set(containerId, follower.stop);
+  }
+
+  private async stopAndRemoveContainer(containerId: string): Promise<void> {
+    this.stopLogFollower(containerId);
+    await this.client.stopContainer(containerId, 5).catch(() => undefined);
+    await this.client.removeContainer(containerId, true).catch((error) => {
+      logger.warn('Failed to remove sandbox container', { containerId, error });
+    });
+  }
+
+  private async ensureImage(image: string): Promise<void> {
+    if (await this.client.inspectImage(image)) return;
+    logger.log(`Pulling sandbox image ${image} ...`);
+    await this.client.pullImage(image);
+    if (!(await this.client.inspectImage(image))) {
+      throw new Error(`Sandbox image ${image} is still missing after pull`);
+    }
+    logger.log(`Sandbox image ready: ${image}`);
+  }
+
+  private async ensureHomeVolume(volumeName: string, labels: Record<string, string>): Promise<void> {
+    if (await this.client.inspectVolume(volumeName)) return;
+    await this.client.createVolume(volumeName, labels);
+  }
+
+  private async ensureNetwork(
+    networkName: string,
+    labels: Record<string, string>,
+  ): Promise<void> {
+    const networks = await this.client.listNetworks(MANAGED_LABEL_FILTERS);
+    const existing = networks.find(
+      (network) => network.Name === networkName && network.Labels?.[SANDBOX_LABEL_MANAGED] === '1',
+    );
+    if (existing) return;
+    await this.client.createNetwork(networkName, labels);
+  }
+
+  private async cleanupAfterFailedStart(
+    serverName: string,
+    containerId: string | undefined,
+    containerName: string,
+    networkName: string,
+    reason: unknown,
+  ): Promise<Error> {
+    let logsTail = '';
+    if (containerId) {
+      logsTail = await this.client.containerLogsTail(containerId, 40).catch(() => '');
+      await this.stopAndRemoveContainer(containerId);
+    } else {
+      const existing = (await this.client.listContainers(MANAGED_LABEL_FILTERS).catch(() => [])).find(
+        (container) => container.Names?.some((candidate) => candidate === `/${containerName}`),
+      );
+      if (existing) await this.stopAndRemoveContainer(existing.Id);
+    }
+    await this.removeNetworksForServer(serverName).catch(() => undefined);
+    const message = reason instanceof Error ? reason.message : String(reason);
+    return new Error(
+      `Sandbox container for "${serverName}" failed: ${message}${
+        logsTail ? ` | container log: ${logsTail.trim().slice(-600)}` : ''
+      }`,
+      { cause: reason },
+    );
+  }
+
+  async ensure(
+    name: string,
+    config: ServerConfig,
+    env: Record<string, string> = {},
+  ): Promise<SandboxHandle> {
+    const decision = resolveSandboxDecision(config, this.settings);
+    if (!decision.enabled) {
+      throw new Error(`Server "${name}" is not eligible for sandbox execution: ${decision.reason}`);
+    }
+    const spec = buildSandboxSpec(name, config, this.settings, env);
+
+    return this.withLock(name, async () => {
+      const existing = await this.findContainersForServer(name);
+      for (const container of existing) {
+        if (
+          container.State === 'running' &&
+          container.Labels?.['mcphub.config-hash'] === spec.configHash
+        ) {
+          const inspected = await this.client.inspectContainer(container.Id);
+          const port = extractAssignedPort(inspected);
+          if (port) {
+            this.attachLogFollower(name, container.Id);
+            return {
+              url: `http://${this.settings.host}:${port}/mcp`,
+              token: spec.authToken,
+              containerId: container.Id,
+              containerName: spec.containerName,
+            };
+          }
+        }
+      }
+
+      for (const container of existing) {
+        await this.stopAndRemoveContainer(container.Id);
+      }
+      await this.removeNetworksForServer(name);
+
+      await this.ensureImage(spec.image);
+      await this.ensureHomeVolume(spec.volumeName, spec.volumeLabels);
+      await this.ensureNetwork(spec.networkName, spec.networkLabels);
+
+      let containerId: string | undefined;
+      try {
+        try {
+          containerId = (
+            await this.client.createContainer(spec.containerName, spec.createConfig)
+          ).Id;
+        } catch (error) {
+          if (error instanceof DockerApiError && error.statusCode === 409) {
+            const conflict = (
+              await this.client.listContainers(MANAGED_LABEL_FILTERS)
+            ).find((container) =>
+              container.Names?.some((candidate) => candidate === `/${spec.containerName}`),
+            );
+            if (conflict) await this.stopAndRemoveContainer(conflict.Id);
+            containerId = (
+              await this.client.createContainer(spec.containerName, spec.createConfig)
+            ).Id;
+          } else {
+            throw error;
+          }
+        }
+        await this.client.startContainer(containerId);
+        const inspected = await this.client.inspectContainer(containerId);
+        const port = extractAssignedPort(inspected);
+        if (!port) throw new Error('Sandbox container did not expose an MCP port');
+        await this.waitForReady(this.settings.host, port, this.settings.startTimeoutMs);
+        this.attachLogFollower(name, containerId);
+        logger.log(
+          `Sandbox container ready for ${name}: ${spec.containerName} on ${this.settings.host}:${port}`,
+        );
+        return {
+          url: `http://${this.settings.host}:${port}/mcp`,
+          token: spec.authToken,
+          containerId,
+          containerName: spec.containerName,
+        };
+      } catch (error) {
+        throw await this.cleanupAfterFailedStart(
+          name,
+          containerId,
+          spec.containerName,
+          spec.networkName,
+          error,
+        );
+      }
+    });
+  }
+
+  async remove(name: string): Promise<void> {
+    return this.withLock(name, async () => {
+      try {
+        const containers = await this.findContainersForServer(name);
+        for (const container of containers) {
+          await this.stopAndRemoveContainer(container.Id);
+        }
+        await this.removeNetworksForServer(name);
+      } catch (error) {
+        logger.warn('Failed to remove sandbox for server', { serverName: name, error });
+      }
+    });
+  }
+
+  async cleanupAll(): Promise<number> {
+    let removed = 0;
+    const containers = await this.client.listContainers(MANAGED_LABEL_FILTERS).catch(() => []);
+    for (const container of containers) {
+      if (container.Labels?.[SANDBOX_LABEL_MANAGED] !== '1') continue;
+      await this.stopAndRemoveContainer(container.Id);
+      removed++;
+    }
+    const networks = await this.client.listNetworks(MANAGED_LABEL_FILTERS).catch(() => []);
+    for (const network of networks) {
+      if (
+        network.Labels?.[SANDBOX_LABEL_MANAGED] === '1' &&
+        network.Labels?.[SANDBOX_LABEL_KIND] === 'network'
+      ) {
+        await this.client.removeNetwork(network.Id).catch((error) => {
+          logger.warn('Failed to remove orphan sandbox network', { network: network.Name, error });
+        });
+      }
+    }
+    return removed;
+  }
+}
+
+let defaultService: { key: string; service: SandboxService } | null = null;
+
+export const getSandboxService = (): SandboxService => {
+  const settings = resolveSandboxSettings();
+  const key = JSON.stringify([
+    settings.dockerHost,
+    settings.host,
+    settings.image,
+    settings.defaultMemoryMb,
+    settings.defaultCpus,
+    settings.pidsLimit,
+    settings.startTimeoutMs,
+  ]);
+  if (!defaultService || defaultService.key !== key) {
+    defaultService = {
+      key,
+      service: new SandboxService(new DockerEngineClient(settings.dockerHost), settings),
+    };
+  }
+  return defaultService.service;
+};
+
+export const ensureSandbox = (
+  name: string,
+  config: ServerConfig,
+  env: Record<string, string> = {},
+): Promise<SandboxHandle> => getSandboxService().ensure(name, config, env);
+
+export const removeSandbox = (name: string): Promise<void> => getSandboxService().remove(name);
+
+export const cleanupOrphanSandboxes = (): Promise<number> => getSandboxService().cleanupAll();

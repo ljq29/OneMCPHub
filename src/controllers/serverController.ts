@@ -147,6 +147,7 @@ const SERVER_AUDIT_FIELDS = new Set([
   'sharedWithUsers',
   'sharedWithUserGroups',
   'staging',
+  'sandbox',
   'tools',
   'prompts',
   'resources',

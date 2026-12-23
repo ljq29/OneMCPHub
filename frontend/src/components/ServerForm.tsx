@@ -231,6 +231,7 @@ const ServerForm = ({
     proxy: initialData?.config?.proxy,
     tools: initialData?.config?.tools,
     staging: initialData?.config?.staging,
+    sandbox: initialData?.config?.sandbox,
     startOnDemand: initialData?.config?.startOnDemand === true,
     idleTimeoutMs: initialData?.config?.idleTimeoutMs ?? 300000,
     openapi:

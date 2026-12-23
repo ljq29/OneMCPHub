@@ -374,6 +374,7 @@ export const buildServerPayload = ({
     // to stdio servers and is edited in Runtime & Advanced.
     tools: formData.tools,
     staging: serverType === 'stdio' && formData.staging?.adapter ? formData.staging : undefined,
+    sandbox: serverType === 'stdio' ? formData.sandbox : undefined,
   };
 
   if (serverType === 'graphql') {
