@@ -204,6 +204,7 @@ import {
   deleteClientRegistration,
 } from '../controllers/oauthDynamicRegistrationController.js';
 import { getCimdClientMetadata } from '../controllers/cimdClientMetadataController.js';
+import { getServerResources } from '../controllers/serverResourceController.js';
 import {
   getBearerKeys,
   getPersonalBearerKeyServerOptions,
@@ -463,6 +464,11 @@ export const initRoutes = async (app: express.Application): Promise<void> => {
   authenticatedRouter.get('/oauth/approvals', listMyOAuthApprovals);
   authenticatedRouter.delete('/oauth/approvals/:approvalId', revokeMyOAuthApproval);
   authenticatedRouter.get('/servers', requireManagementPermission('server.list'), getAllServers);
+  authenticatedRouter.get(
+    '/servers/resources',
+    requireManagementPermission('server.list'),
+    getServerResources,
+  );
   authenticatedRouter.get(
     '/servers/:name/share-candidates',
     requireManagementPermission('server.list'),

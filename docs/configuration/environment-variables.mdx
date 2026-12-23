@@ -313,6 +313,7 @@ change.
 | `MCP_SANDBOX_PIDS_LIMIT` | `256` | Maximum number of processes inside each sandbox container. |
 | `MCP_SANDBOX_DEFAULT` | `false` | Whether stdio servers without an explicit `sandbox` setting run in a sandbox by default. `sandbox: true/false` on the server always overrides this. |
 | `MCP_SANDBOX_START_TIMEOUT_MS` | `60000` | How long the hub waits for a new sandbox container's MCP endpoint to accept connections. |
+| `MCP_SANDBOX_MAX_MEMORY_MB` | `0` | Sandbox memory budget shown in the `/servers` resource overview. `0` uses the sum of the sandbox container limits (set to the DinD container limit, e.g. `6144`, to show the outer cap). |
 
 The sandbox image and containers default to Chinese package mirrors (`registry.npmmirror.com`, `pypi.tuna.tsinghua.edu.cn`, `npmmirror.com/mirrors/playwright`) and set `PLAYWRIGHT_MCP_SANDBOX=false` because Chromium's own sandbox cannot start under the container's no-new-privileges boundary; a server's own `env` can override them.
 

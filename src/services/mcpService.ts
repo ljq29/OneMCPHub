@@ -4072,6 +4072,18 @@ export const registerAllTools = async (
 };
 
 // Get all server information
+export const getLocalStdioProcesses = (): Array<{ name: string; pid: number }> => {
+  const processes: Array<{ name: string; pid: number }> = [];
+  for (const info of serverInfos) {
+    if (!info.transport || info.enabled === false) continue;
+    if (sandboxTransports.has(info.transport as unknown as object)) continue;
+    const pid = Number((info.transport as { pid?: unknown }).pid);
+    if (!Number.isInteger(pid) || pid <= 0) continue;
+    processes.push({ name: info.name, pid });
+  }
+  return processes;
+};
+
 export const getServersInfo = async (
   page?: number,
   limit?: number,

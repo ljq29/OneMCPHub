@@ -24,7 +24,7 @@ import {
   Package,
   type LucideIcon,
 } from 'lucide-react';
-import { Server, ServerCost } from '@/types';
+import { Server, ServerCost, ServerResourceUsage } from '@/types';
 import { formatTokens } from '@/utils/contextCost';
 import { ServerStatusDot } from '@/components/ui/StatusDot';
 import ToolCard from '@/components/ui/ToolCard';
@@ -33,6 +33,7 @@ import ResourceCard from '@/components/ui/ResourceCard';
 import DeleteDialog from '@/components/ui/DeleteDialog';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import CopyClientConfigDialog from '@/components/ui/CopyClientConfigDialog';
+import { MemoryBar } from '@/components/ServerResourceOverview';
 import EndpointCopyMenu from '@/components/ui/EndpointCopyMenu';
 import CopyTokenPickerDialog from '@/components/ui/CopyTokenPickerDialog';
 import ServerTokenConfigDialog from '@/components/ServerTokenConfigDialog';
@@ -59,6 +60,7 @@ import {
 interface ServerCardProps {
   server: Server;
   cost?: ServerCost;
+  resource?: ServerResourceUsage;
   onRemove: (serverName: string) => void;
   onEdit: (server: Server, initialTab?: ServerFormTab) => void;
   onDuplicate?: (server: Server) => void;
@@ -160,6 +162,7 @@ const serverExposesMcpApp = (server: Server) => {
 const ServerCard = ({
   server,
   cost,
+  resource,
   onRemove,
   onEdit,
   onDuplicate,
@@ -893,6 +896,39 @@ const ServerCard = ({
                   title={server.config.description}
                 >
                   {server.config.description}
+                </div>
+              )}
+              {resource && resource.runtime !== 'remote' && resource.memUsedMb !== undefined && (
+                <div style={{ marginTop: 2 }}>
+                  <span
+                    className="inline-flex items-center gap-1.5 hub-mono text-[11px]"
+                    style={{ color: 'var(--hub-ink-3)' }}
+                    title={t('server.resourcePillTitle', {
+                      defaultValue: '内存 {{used}} / {{limit}} MiB · CPU {{cpu}}% · 进程 {{pids}}',
+                      used: resource.memUsedMb,
+                      limit: resource.memLimitMb ?? '—',
+                      cpu: resource.cpuPct ?? '—',
+                      pids: resource.pids ?? '—',
+                    })}
+                  >
+                    <MemoryBar
+                      pct={
+                        resource.memLimitMb && resource.memLimitMb > 0
+                          ? (resource.memUsedMb / resource.memLimitMb) * 100
+                          : 0
+                      }
+                      width={48}
+                      tone={
+                        resource.memLimitMb && resource.memUsedMb / resource.memLimitMb > 0.8
+                          ? 'warn'
+                          : 'ok'
+                      }
+                    />
+                    <span style={{ color: 'var(--hub-ink-2)' }}>
+                      {Math.round(resource.memUsedMb)} / {resource.memLimitMb ?? '—'} MiB
+                    </span>
+                    {resource.cpuPct !== undefined && <span>· {resource.cpuPct}% CPU</span>}
+                  </span>
                 </div>
               )}
               {getServerTagList(server).length > 0 && (

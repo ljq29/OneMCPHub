@@ -25,6 +25,32 @@ export const getServerFilterCounts = (servers: Server[]) => ({
   disabled: servers.filter((server) => server.enabled === false).length,
 });
 
+export type ServerRuntimeFilter = 'all' | 'sandbox' | 'local' | 'remote';
+export type ServerRuntimeKind = 'sandbox' | 'local' | 'remote';
+
+export const getServerRuntimeKind = (server: Server): ServerRuntimeKind => {
+  const type = server.config?.type;
+  if (
+    server.config?.url ||
+    type === 'streamable-http' ||
+    type === 'sse' ||
+    type === 'openapi' ||
+    type === 'graphql' ||
+    server.requestScoped
+  ) {
+    return 'remote';
+  }
+  if (
+    server.sandboxed === true ||
+    (server.sandboxed === undefined &&
+      server.config?.sandbox !== undefined &&
+      server.config?.sandbox !== false)
+  ) {
+    return 'sandbox';
+  }
+  return 'local';
+};
+
 export const filterServers = (
   servers: Server[],
   filter: ServerFilter,
@@ -67,8 +93,10 @@ export const selectServerPage = (
   page: number,
   limit: number,
   tag = '',
+  options?: { compare?: (a: Server, b: Server) => number },
 ): { servers: Server[]; pagination: ServerPageInfo } => {
   const filtered = filterServers(allServers, filter, search, tag);
+  if (options?.compare) filtered.sort(options.compare);
   const total = filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / limit));
   const safePage = Math.min(Math.max(1, page), totalPages);

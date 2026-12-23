@@ -26,6 +26,23 @@ export interface SandboxHandle {
   containerName: string;
 }
 
+export interface SandboxResourceStat {
+  serverName: string;
+  containerName: string;
+  containerId: string;
+  state?: string;
+  memUsedMb: number;
+  memLimitMb: number;
+  cpuPct: number;
+  pids: number;
+  startedAt?: string;
+}
+
+export interface SandboxResourceSnapshot {
+  containers: SandboxResourceStat[];
+  storage?: { imageGb?: number; volumesMb?: number };
+}
+
 const MANAGED_LABEL_FILTERS = [`${SANDBOX_LABEL_MANAGED}=1`];
 
 const extractAssignedPort = (inspected: DockerContainerInspect | null): number | undefined => {
@@ -326,6 +343,54 @@ export class SandboxService {
     });
   }
 
+  async getResourceStats(): Promise<SandboxResourceSnapshot> {
+    const summary = await this.client
+      .listContainers(MANAGED_LABEL_FILTERS)
+      .catch(() => []);
+    const managed = summary.filter(
+      (container) =>
+        container.Labels?.[SANDBOX_LABEL_MANAGED] === '1' &&
+        (container.Labels?.[SANDBOX_LABEL_KIND] ?? 'container') === 'container',
+    );
+    const results: Array<SandboxResourceStat | null> = await Promise.all(
+      managed.map(async (container): Promise<SandboxResourceStat | null> => {
+        const serverName = container.Labels?.[SANDBOX_LABEL_SERVER];
+        if (!serverName) return null;
+        const [inspected, stats] = await Promise.all([
+          this.client.inspectContainer(container.Id).catch(() => null),
+          this.client.containerStats(container.Id).catch(() => null),
+        ]);
+        if (!stats) return null;
+        const containerName = (inspected?.Name ?? container.Names?.[0] ?? '').replace(/^\//, '');
+        return {
+          serverName,
+          containerName,
+          containerId: container.Id,
+          state: inspected?.State?.Status ?? container.State,
+          memUsedMb: Math.round((stats.memUsedBytes / 1024 / 1024) * 10) / 10,
+          memLimitMb: Math.round((stats.memLimitBytes / 1024 / 1024) * 10) / 10,
+          cpuPct: stats.cpuPct,
+          pids: stats.pids,
+          ...(inspected?.State?.StartedAt ? { startedAt: inspected.State.StartedAt } : {}),
+        } satisfies SandboxResourceStat;
+      }),
+    );
+    const containers = results.filter((item): item is SandboxResourceStat => item !== null);
+    let storage: SandboxResourceSnapshot['storage'];
+    try {
+      const df = await this.client.systemDfSummary();
+      if (df) {
+        storage = {
+          imageGb: Math.round((df.imagesSizeBytes / 1024 ** 3) * 100) / 100,
+          volumesMb: Math.round((df.volumesSizeBytes / 1024 / 1024) * 10) / 10,
+        };
+      }
+    } catch {
+      // Storage summary is optional.
+    }
+    return { containers, ...(storage ? { storage } : {}) };
+  }
+
   async remove(name: string): Promise<void> {
     return this.withLock(name, async () => {
       try {
@@ -375,6 +440,7 @@ export const getSandboxService = (): SandboxService => {
     settings.defaultCpus,
     settings.pidsLimit,
     settings.startTimeoutMs,
+    settings.maxMemoryMb,
   ]);
   if (!defaultService || defaultService.key !== key) {
     defaultService = {

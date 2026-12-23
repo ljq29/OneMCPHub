@@ -44,7 +44,13 @@ export interface DockerContainerSummary {
 export interface DockerContainerInspect {
   Id?: string;
   Name?: string;
-  State?: { Status?: string; Running?: boolean; ExitCode?: number; OOMKilled?: boolean };
+  State?: {
+    Status?: string;
+    Running?: boolean;
+    ExitCode?: number;
+    OOMKilled?: boolean;
+    StartedAt?: string;
+  };
   Config?: { Cmd?: string[]; Labels?: Record<string, string>; Image?: string };
   NetworkSettings?: {
     Ports?: Record<string, Array<{ HostIp?: string; HostPort?: string }> | null>;
@@ -70,6 +76,18 @@ const splitImageRef = (image: string): { name: string; tag: string } => {
   }
   return { name: image, tag: 'latest' };
 };
+
+export interface DockerContainerStats {
+  memUsedBytes: number;
+  memLimitBytes: number;
+  cpuPct: number;
+  pids: number;
+}
+
+export interface DockerSystemDfSummary {
+  imagesSizeBytes: number;
+  volumesSizeBytes: number;
+}
 
 export class DockerEngineClient {
   private endpoint: DockerEndpoint;
@@ -314,6 +332,63 @@ export class DockerEngineClient {
       15_000,
     );
     return DockerEngineClient.decodeDockerFrames(res.body);
+  }
+
+  async containerStats(id: string): Promise<DockerContainerStats | null> {
+    const stats = await this.requestJson<any>(
+      'GET',
+      `/containers/${encodeURIComponent(id)}/stats?stream=false`,
+      undefined,
+      { timeoutMs: 20_000 },
+    );
+    if (!stats) return null;
+    const memory = stats.memory_stats ?? {};
+    const memoryStats = memory.stats ?? {};
+    const rawUsage = Number(memory.usage ?? 0);
+    const cache = Number(
+      memoryStats.total_inactive_file ?? memoryStats.inactive_file ?? memoryStats.cache ?? 0,
+    );
+    const memUsedBytes = Math.max(0, rawUsage - (Number.isFinite(cache) ? cache : 0));
+    const memLimitBytes = Number(memory.limit ?? 0);
+    const cpu = stats.cpu_stats ?? {};
+    const preCpu = stats.precpu_stats ?? {};
+    const cpuDelta =
+      Number(cpu.cpu_usage?.total_usage ?? 0) - Number(preCpu.cpu_usage?.total_usage ?? 0);
+    const systemDelta =
+      Number(cpu.system_cpu_usage ?? 0) - Number(preCpu.system_cpu_usage ?? 0);
+    const onlineCpus = Number(cpu.online_cpus ?? 1) || 1;
+    const cpuPct =
+      cpuDelta > 0 && systemDelta > 0 ? (cpuDelta / systemDelta) * onlineCpus * 100 : 0;
+    const pids = Number(stats.pids_stats?.current ?? 0);
+    return {
+      memUsedBytes,
+      memLimitBytes: Number.isFinite(memLimitBytes) ? memLimitBytes : 0,
+      cpuPct: Math.round(cpuPct * 100) / 100,
+      pids: Number.isFinite(pids) ? pids : 0,
+    };
+  }
+
+  async systemDfSummary(): Promise<DockerSystemDfSummary | null> {
+    const df = await this.requestJson<any>('GET', '/system/df', undefined, {
+      timeoutMs: 30_000,
+    });
+    if (!df) return null;
+    const layersSize = Number(df.LayersSize ?? 0);
+    const imagesSizeBytes =
+      layersSize > 0
+        ? layersSize
+        : (Array.isArray(df.Images) ? df.Images : []).reduce(
+            (sum: number, image: any) => sum + Number(image?.Size ?? 0),
+            0,
+          );
+    const volumesSizeBytes = (Array.isArray(df.Volumes) ? df.Volumes : []).reduce(
+      (sum: number, volume: any) => sum + Number(volume?.UsageData?.Size ?? 0),
+      0,
+    );
+    return {
+      imagesSizeBytes: Math.max(0, imagesSizeBytes),
+      volumesSizeBytes: Math.max(0, volumesSizeBytes),
+    };
   }
 
   followContainerLogs(id: string, onLine: (line: string) => void): { stop: () => void } {
