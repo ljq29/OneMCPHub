@@ -14,6 +14,9 @@ export const SANDBOX_DEFAULT_ENV: Record<string, string> = {
   UV_DEFAULT_INDEX: 'https://pypi.tuna.tsinghua.edu.cn/simple',
   PIP_INDEX_URL: 'https://pypi.tuna.tsinghua.edu.cn/simple',
   PLAYWRIGHT_DOWNLOAD_HOST: 'https://npmmirror.com/mirrors/playwright',
+  // The sandbox container itself already drops all capabilities and enables
+  // no-new-privileges; Chromium's user-namespace sandbox cannot start there.
+  PLAYWRIGHT_MCP_SANDBOX: 'false',
 };
 
 export const SANDBOX_LABEL_MANAGED = 'mcphub.sandbox';

@@ -194,6 +194,7 @@ describe('sandbox config', () => {
         'UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple',
         'PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple',
         'PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright',
+        'PLAYWRIGHT_MCP_SANDBOX=false',
       ]),
     );
     expect(cfg.User).toBe('1000:1000');

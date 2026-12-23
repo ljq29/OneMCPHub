@@ -314,7 +314,7 @@ change.
 | `MCP_SANDBOX_DEFAULT` | `false` | Whether stdio servers without an explicit `sandbox` setting run in a sandbox by default. `sandbox: true/false` on the server always overrides this. |
 | `MCP_SANDBOX_START_TIMEOUT_MS` | `60000` | How long the hub waits for a new sandbox container's MCP endpoint to accept connections. |
 
-The sandbox image and containers default to Chinese package mirrors (`registry.npmmirror.com`, `pypi.tuna.tsinghua.edu.cn`, `npmmirror.com/mirrors/playwright`); a server's own `env` can override them.
+The sandbox image and containers default to Chinese package mirrors (`registry.npmmirror.com`, `pypi.tuna.tsinghua.edu.cn`, `npmmirror.com/mirrors/playwright`) and set `PLAYWRIGHT_MCP_SANDBOX=false` because Chromium's own sandbox cannot start under the container's no-new-privileges boundary; a server's own `env` can override them.
 
 Servers using personal credential slots, file staging, stdio owner grants or
 proxychains automatically fall back to local stdio execution.
