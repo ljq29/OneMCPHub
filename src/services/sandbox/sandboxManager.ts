@@ -160,7 +160,8 @@ export class SandboxService {
 
   private async stopAndRemoveContainer(containerId: string): Promise<void> {
     this.stopLogFollower(containerId);
-    await this.client.stopContainer(containerId, 5).catch(() => undefined);
+    // Sandboxes are stateless: a forced remove stops a running MCP proxy in one
+    // call and also clears containers stranded in the Created state.
     await this.client.removeContainer(containerId, true).catch((error) => {
       logger.warn('Failed to remove sandbox container', { containerId, error });
     });
@@ -205,10 +206,23 @@ export class SandboxService {
       logsTail = await this.client.containerLogsTail(containerId, 40).catch(() => '');
       await this.stopAndRemoveContainer(containerId);
     } else {
-      const existing = (await this.client.listContainers(MANAGED_LABEL_FILTERS).catch(() => [])).find(
-        (container) => container.Names?.some((candidate) => candidate === `/${containerName}`),
-      );
-      if (existing) await this.stopAndRemoveContainer(existing.Id);
+      // A create request that timed out may still finish inside the daemon and
+      // leave a Created container behind; poll briefly before giving up.
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const existing = (
+          await this.client.listContainers(MANAGED_LABEL_FILTERS).catch(() => [])
+        ).find((container) =>
+          container.Names?.some((candidate) => candidate === `/${containerName}`),
+        );
+        if (existing) {
+          await this.stopAndRemoveContainer(existing.Id);
+          break;
+        }
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, 300);
+          timer.unref?.();
+        });
+      }
     }
     await this.removeNetworksForServer(serverName).catch(() => undefined);
     const message = reason instanceof Error ? reason.message : String(reason);
@@ -263,6 +277,9 @@ export class SandboxService {
 
       let containerId: string | undefined;
       try {
+        // Clear any stale container with this exact name (even one left in the
+        // Created state by an interrupted previous attempt).
+        await this.client.removeContainer(spec.containerName, true).catch(() => undefined);
         try {
           containerId = (
             await this.client.createContainer(spec.containerName, spec.createConfig)
