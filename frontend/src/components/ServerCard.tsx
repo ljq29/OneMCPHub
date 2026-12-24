@@ -1060,7 +1060,7 @@ const ServerCard = ({
               server.config?.type !== 'openapi' &&
               server.config?.type !== 'graphql' && (
               <span className="hub-server-card-protocol" title={t('server.protocolVersion')}>
-                MCP{' '}
+                MCP Ver:{' '}
                 {enabled && server.status === 'connected' && server.protocolVersion ? (
                   <span className="whitespace-nowrap">{server.protocolVersion}</span>
                 ) : (
