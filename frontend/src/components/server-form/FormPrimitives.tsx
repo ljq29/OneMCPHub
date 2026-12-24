@@ -131,9 +131,10 @@ interface PresetPanelProps {
   kind: PresetKind;
   language: string | undefined;
   onPick: (item: FormPresetItem) => void;
+  panelRef?: React.Ref<HTMLDivElement>;
 }
 
-const PresetPanel: React.FC<PresetPanelProps> = ({ kind, language, onPick }) => {
+const PresetPanel: React.FC<PresetPanelProps> = ({ kind, language, onPick, panelRef }) => {
   const [query, setQuery] = useState('');
   const isZh = Boolean(language?.toLowerCase().startsWith('zh'));
   const normalized = query.trim().toLowerCase();
@@ -149,7 +150,12 @@ const PresetPanel: React.FC<PresetPanelProps> = ({ kind, language, onPick }) => 
     .filter((entry) => entry.items.length > 0);
 
   return (
-    <div className="hub-preset-panel" role="region" aria-label={isZh ? '常用项' : 'Common presets'}>
+    <div
+      ref={panelRef}
+      className="hub-preset-panel"
+      role="region"
+      aria-label={isZh ? '常用项' : 'Common presets'}
+    >
       <input
         type="search"
         className="hub-preset-search"
@@ -237,6 +243,7 @@ export const KeyValueListEditor: React.FC<KeyValueListEditorProps> = ({
   const [flashIndex, setFlashIndex] = useState<number | null>(null);
   const [presetHint, setPresetHint] = useState('');
   const valueInputsRef = useRef<Array<HTMLInputElement | null>>([]);
+  const presetPanelRef = useRef<HTMLDivElement | null>(null);
   const pendingFocusRef = useRef<number | null>(null);
   const panelIdRef = useRef(++presetPanelSeq);
   const flashTimerRef = useRef<number | undefined>(undefined);
@@ -279,6 +286,14 @@ export const KeyValueListEditor: React.FC<KeyValueListEditorProps> = ({
       window.removeEventListener('hub-preset-panel-open', onOtherOpen);
       window.removeEventListener('keydown', onKeyDown);
     };
+  }, [presetOpen]);
+
+  useEffect(() => {
+    if (!presetOpen) return;
+    const frame = window.requestAnimationFrame(() => {
+      presetPanelRef.current?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [presetOpen]);
 
   const togglePresetPanel = () => {
@@ -348,7 +363,12 @@ export const KeyValueListEditor: React.FC<KeyValueListEditorProps> = ({
         </div>
       </div>
       {presetOpen && presetKind && (
-        <PresetPanel kind={presetKind} language={i18n.language} onPick={handlePresetPick} />
+        <PresetPanel
+          kind={presetKind}
+          language={i18n.language}
+          onPick={handlePresetPick}
+          panelRef={presetPanelRef}
+        />
       )}
       {presetHint && (
         <p role="status" className="text-xs mb-1.5" style={{ color: 'var(--hub-warn)' }}>
@@ -449,6 +469,7 @@ export const ArgumentListEditor: React.FC<ArgumentListEditorProps> = ({
   const [flashIndex, setFlashIndex] = useState<number | null>(null);
   const [presetHint, setPresetHint] = useState('');
   const argInputsRef = useRef<Array<HTMLInputElement | null>>([]);
+  const presetPanelRef = useRef<HTMLDivElement | null>(null);
   const pendingFocusRef = useRef<number | null>(null);
   const panelIdRef = useRef(++presetPanelSeq);
   const flashTimerRef = useRef<number | undefined>(undefined);
@@ -484,6 +505,14 @@ export const ArgumentListEditor: React.FC<ArgumentListEditorProps> = ({
       window.removeEventListener('hub-preset-panel-open', onOtherOpen);
       window.removeEventListener('keydown', onKeyDown);
     };
+  }, [presetOpen]);
+
+  useEffect(() => {
+    if (!presetOpen) return;
+    const frame = window.requestAnimationFrame(() => {
+      presetPanelRef.current?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [presetOpen]);
 
   const togglePresetPanel = () => {
@@ -549,7 +578,12 @@ export const ArgumentListEditor: React.FC<ArgumentListEditorProps> = ({
       </div>
       <p className="text-xs text-[var(--hub-ink-3)] mb-2">{hint}</p>
       {presetOpen && presetKind && (
-        <PresetPanel kind={presetKind} language={i18n.language} onPick={handlePresetPick} />
+        <PresetPanel
+          kind={presetKind}
+          language={i18n.language}
+          onPick={handlePresetPick}
+          panelRef={presetPanelRef}
+        />
       )}
       {presetHint && (
         <p role="status" className="text-xs mb-1.5" style={{ color: 'var(--hub-warn)' }}>
