@@ -554,7 +554,7 @@
       "statsUnavailable": "The operations could not be measured. You can still continue; the server will validate them when it is submitted."
     },
     "sandboxTitle": "Container Runtime",
-    "sandboxDescription": "Run this stdio server in DinD containers. General containers share a Docker network and have a writable filesystem; isolated sandboxes enforce strict per-server limits. Requires MCP_SANDBOX_ENABLED=true. Personal credentials, file staging, owner grants, proxy and (for general containers) per-session clients fall back to Hub local.",
+    "sandboxDescription": "Run stdio servers via the unified in-container agent: isolated sandbox (read-only rootfs, isolated network), general sandbox (writable rootfs, shared network), or shared pool. Personal credential templates use per-user Linux UIDs. File staging, proxychains and owner-grant servers fall back to Hub local.",
     "sandboxModeLabel": "Runtime mode",
     "sandboxModeDefault": "Follow global default",
     "sandboxModeEnabled": "Isolated sandbox",
@@ -594,7 +594,9 @@
     "fbStaging": "File staging requires local execution",
     "fbProxy": "Proxychains proxy requires local execution",
     "fbOwnerGrant": "Owner permission grant requires local execution",
-    "fbRuntimeDisabled": "Container runtime is disabled"
+    "fbRuntimeDisabled": "Container runtime is disabled",
+    "resourceOverviewContainerBadge": "Containers",
+    "resourceOverviewLocalBadge": "Local"
   },
   "status": {
     "requestScoped": "Per-request connection",

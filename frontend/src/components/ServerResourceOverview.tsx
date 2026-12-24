@@ -59,7 +59,7 @@ const ServerResourceOverview: React.FC<ServerResourceOverviewProps> = ({ overvie
           <span className="text-[12px] font-medium inline-flex items-center gap-1.5" style={{ color: 'var(--hub-ink-2)' }}>
             <Box size={13} aria-hidden="true" /> {t('resourceOverview.sandboxTitle', { defaultValue: '沙箱容器（DinD）' })}
           </span>
-          <span className="hub-tag accent" style={{ fontSize: 10.5 }}>{t('server.sandboxTag', { defaultValue: '沙箱' })}</span>
+          <span className="hub-tag accent" style={{ fontSize: 10.5 }}>{t('server.resourceOverviewContainerBadge', { defaultValue: '容器' })}</span>
         </div>
         <div className="flex items-baseline gap-1.5">
           <span className="hub-mono hub-num text-[20px] font-semibold" style={{ color: 'var(--hub-ink)' }}>{sandbox.count}</span>
@@ -85,7 +85,7 @@ const ServerResourceOverview: React.FC<ServerResourceOverviewProps> = ({ overvie
           <span className="text-[12px] font-medium inline-flex items-center gap-1.5" style={{ color: 'var(--hub-ink-2)' }}>
             <ServerIcon size={13} aria-hidden="true" /> {t('resourceOverview.localTitle', { defaultValue: '本地 stdio 服务' })}
           </span>
-          <span className="hub-tag muted" style={{ fontSize: 10.5 }}>{t('server.sandboxLocalTag', { defaultValue: '本地' })}</span>
+          <span className="hub-tag muted" style={{ fontSize: 10.5 }}>{t('server.resourceOverviewLocalBadge', { defaultValue: '本机' })}</span>
         </div>
         <div className="flex items-baseline gap-1.5">
           <span className="hub-mono hub-num text-[20px] font-semibold" style={{ color: 'var(--hub-ink)' }}>{local.count}</span>

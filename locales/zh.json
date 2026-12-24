@@ -554,7 +554,7 @@
       "statsUnavailable": "无法测量这些操作。你仍可继续，服务器会在提交时进行校验。"
     },
     "sandboxTitle": "容器运行模式",
-    "sandboxDescription": "在 DinD 容器中运行此 stdio 服务器。通用容器共享 Docker 网络、根文件系统可写；隔离沙箱拥有严格的每服务资源与网络安全限制。需全局开启 MCP_SANDBOX_ENABLED=true。个人凭据模板、文件暂存、owner 权限授权、代理以及（通用容器下的）会话隔离会自动回退到 Hub 本地运行。",
+    "sandboxDescription": "统一通过容器内 Agent 运行 stdio 服务：隔离沙箱（只读根目录、独立网络）、通用沙箱（可写根目录、共享网络）或共用容器（多服务共享池）。个人凭据模板按用户分配独立 Linux UID。文件暂存、proxychains 代理和 stdio 授权（owner grant）会自动回退本机容器。",
     "sandboxModeLabel": "运行位置",
     "sandboxModeDefault": "跟随全局默认",
     "sandboxModeEnabled": "隔离沙箱",
@@ -594,7 +594,9 @@
     "fbStaging": "文件暂存需在本地运行",
     "fbProxy": "代理配置需在本地运行",
     "fbOwnerGrant": "权限授权需在本地运行",
-    "fbRuntimeDisabled": "容器运行模式未启用"
+    "fbRuntimeDisabled": "容器运行模式未启用",
+    "resourceOverviewContainerBadge": "容器",
+    "resourceOverviewLocalBadge": "本机"
   },
   "status": {
     "requestScoped": "按请求连接",
