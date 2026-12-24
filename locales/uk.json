@@ -560,7 +560,8 @@
     "listColType": "Тип",
     "listColVisibility": "Видимість",
     "listColContext": "Контекст",
-    "listColProtocolActions": "Протокол MCP / Дії"
+    "listColProtocolActions": "Протокол MCP / Дії",
+    "resourcePillNoLimitTitle": "RSS процесу {{used}} МіБ · без окремого ліміту пам’яті (спільний з іншими сервісами в тому ж середовищі)"
   },
   "status": {
     "requestScoped": "Окреме підключення для кожного запиту",

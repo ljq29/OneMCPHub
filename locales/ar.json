@@ -560,7 +560,8 @@
     "listColType": "النوع",
     "listColVisibility": "الظهور",
     "listColContext": "السياق",
-    "listColProtocolActions": "بروتوكول MCP / إجراءات"
+    "listColProtocolActions": "بروتوكول MCP / إجراءات",
+    "resourcePillNoLimitTitle": "ذاكرة RSS للعملية {{used}} ميبي · لا يوجد حد ذاكرة مستقل (مشترك مع الخدمات الأخرى في نفس بيئة التشغيل)"
   },
   "status": {
     "requestScoped": "اتصال لكل طلب",

@@ -547,7 +547,8 @@
     "listColType": "Tipo",
     "listColVisibility": "Visibilidade",
     "listColContext": "Contexto",
-    "listColProtocolActions": "Protocolo MCP / Ações"
+    "listColProtocolActions": "Protocolo MCP / Ações",
+    "resourcePillNoLimitTitle": "RSS do processo {{used}} MiB · sem limite de memória dedicado (compartilhado com outros serviços no mesmo ambiente)"
   },
   "status": {
     "sleeping": "Em espera",

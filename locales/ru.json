@@ -1569,7 +1569,8 @@
     "listColType": "Тип",
     "listColVisibility": "Видимость",
     "listColContext": "Контекст",
-    "listColProtocolActions": "Протокол MCP / Действия"
+    "listColProtocolActions": "Протокол MCP / Действия",
+    "resourcePillNoLimitTitle": "RSS процесса {{used}} МиБ · без отдельного лимита памяти (общий с другими службами в той же среде)"
   },
   "clientConfig": {
     "marketplaceButton": "Каталог плагинов",

@@ -604,7 +604,8 @@
     "listColType": "Type",
     "listColVisibility": "Visibility",
     "listColContext": "Context",
-    "listColProtocolActions": "MCP Ver / Actions"
+    "listColProtocolActions": "MCP Ver / Actions",
+    "resourcePillNoLimitTitle": "Process RSS {{used}} MiB · no dedicated memory limit (shared with other services in the same runtime)"
   },
   "status": {
     "requestScoped": "Per-request connection",

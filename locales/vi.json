@@ -560,7 +560,8 @@
     "listColType": "Loại",
     "listColVisibility": "Phạm vi hiển thị",
     "listColContext": "Ngữ cảnh",
-    "listColProtocolActions": "Giao thức MCP / Thao tác"
+    "listColProtocolActions": "Giao thức MCP / Thao tác",
+    "resourcePillNoLimitTitle": "RSS tiến trình {{used}} MiB · không có giới hạn bộ nhớ riêng (dùng chung với các dịch vụ khác trong cùng môi trường)"
   },
   "status": {
     "requestScoped": "Kết nối theo yêu cầu",

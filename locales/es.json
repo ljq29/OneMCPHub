@@ -560,7 +560,8 @@
     "listColType": "Tipo",
     "listColVisibility": "Visibilidad",
     "listColContext": "Contexto",
-    "listColProtocolActions": "Protocolo MCP / Acciones"
+    "listColProtocolActions": "Protocolo MCP / Acciones",
+    "resourcePillNoLimitTitle": "RSS del proceso {{used}} MiB · sin límite de memoria dedicado (compartido con otros servicios del mismo entorno)"
   },
   "status": {
     "requestScoped": "Conexión por solicitud",

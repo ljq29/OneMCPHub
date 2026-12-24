@@ -560,7 +560,8 @@
     "listColType": "Tür",
     "listColVisibility": "Görünürlük",
     "listColContext": "Bağlam",
-    "listColProtocolActions": "MCP protokolü / İşlemler"
+    "listColProtocolActions": "MCP protokolü / İşlemler",
+    "resourcePillNoLimitTitle": "Süreç RSS {{used}} MiB · özel bellek sınırı yok (aynı çalışma ortamındaki diğer hizmetlerle paylaşılır)"
   },
   "status": {
     "requestScoped": "İstek başına bağlantı",

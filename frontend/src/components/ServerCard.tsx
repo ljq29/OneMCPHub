@@ -995,39 +995,45 @@ const ServerCard = ({
                     {server.config.description}
                   </div>
                 )}
-                {resource && resource.runtime !== 'remote' && resource.memUsedMb !== undefined && (
-                  <div>
-                    <span
-                      className="inline-flex items-center gap-1.5 hub-mono text-[11px]"
-                      style={{ color: 'var(--hub-ink-3)' }}
-                      data-tip={t('server.resourcePillTitle', {
-                        defaultValue: '内存 {{used}} / {{limit}} MiB · CPU {{cpu}}% · 进程 {{pids}}',
-                        used: resource.memUsedMb,
-                        limit: resource.memLimitMb ?? '—',
-                        cpu: resource.cpuPct ?? '—',
-                        pids: resource.pids ?? '—',
-                      })}
-                    >
-                      <MemoryBar
-                        pct={
-                          resource.memLimitMb && resource.memLimitMb > 0
-                            ? (resource.memUsedMb / resource.memLimitMb) * 100
-                            : 0
+                {resource && resource.runtime !== 'remote' && resource.memUsedMb !== undefined && (() => {
+                  const memUsed = Math.round(resource.memUsedMb);
+                  const memLimit = resource.memLimitMb;
+                  const hasMemLimit = typeof memLimit === 'number' && memLimit > 0;
+                  return (
+                    <div>
+                      <span
+                        className="inline-flex items-center gap-1.5 hub-mono text-[11px]"
+                        style={{ color: 'var(--hub-ink-3)' }}
+                        data-tip={
+                          hasMemLimit
+                            ? t('server.resourcePillTitle', {
+                                defaultValue: '内存 {{used}} / {{limit}} MiB · CPU {{cpu}}% · 进程 {{pids}}',
+                                used: resource.memUsedMb,
+                                limit: memLimit,
+                                cpu: resource.cpuPct ?? '—',
+                                pids: resource.pids ?? '—',
+                              })
+                            : t('server.resourcePillNoLimitTitle', {
+                                defaultValue: '进程 RSS {{used}} MiB · 无独立内存上限（与同一运行环境内其他服务共享）',
+                                used: memUsed,
+                              })
                         }
-                        width={48}
-                        tone={
-                          resource.memLimitMb && resource.memUsedMb / resource.memLimitMb > 0.8
-                            ? 'warn'
-                            : 'ok'
-                        }
-                      />
-                      <span style={{ color: 'var(--hub-ink-2)' }}>
-                        {Math.round(resource.memUsedMb)} / {resource.memLimitMb ?? '—'} MiB
+                      >
+                        {hasMemLimit && (
+                          <MemoryBar
+                            pct={(resource.memUsedMb / memLimit) * 100}
+                            width={48}
+                            tone={resource.memUsedMb / memLimit > 0.8 ? 'warn' : 'ok'}
+                          />
+                        )}
+                        <span style={{ color: 'var(--hub-ink-2)' }}>
+                          {hasMemLimit ? `${memUsed} / ${memLimit} MiB` : `${memUsed} MiB`}
+                        </span>
+                        {resource.cpuPct !== undefined && <span>· {resource.cpuPct}% CPU</span>}
                       </span>
-                      {resource.cpuPct !== undefined && <span>· {resource.cpuPct}% CPU</span>}
-                    </span>
-                  </div>
-                )}
+                    </div>
+                  );
+                })()}
                 {getServerTagList(server).length > 0 && (
                   <div className="flex flex-wrap gap-1">
                     {getServerTagList(server).map((tag) => (

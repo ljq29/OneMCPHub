@@ -604,7 +604,8 @@
     "listColType": "类型",
     "listColVisibility": "可见范围",
     "listColContext": "上下文",
-    "listColProtocolActions": "MCP 协议 / 操作"
+    "listColProtocolActions": "MCP 协议 / 操作",
+    "resourcePillNoLimitTitle": "进程 RSS {{used}} MiB · 无独立内存上限（与同一运行环境内其他服务共享）"
   },
   "status": {
     "requestScoped": "按请求连接",
