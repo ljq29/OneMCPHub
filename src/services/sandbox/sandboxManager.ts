@@ -106,6 +106,7 @@ export class SandboxService {
   private settings: SandboxSettings;
   private waitForReady: (host: string, port: number, timeoutMs: number) => Promise<void>;
   private locks = new Map<string, Promise<unknown>>();
+  private dindStartChain: Promise<void> = Promise.resolve();
   private logFollowers = new Map<string, () => void>();
   private leases = new Map<string, { serverName: string; count: number }>();
 
@@ -130,6 +131,19 @@ export class SandboxService {
       if (this.locks.get(name) === tracked) this.locks.delete(name);
     });
     this.locks.set(name, tracked);
+    return run;
+  }
+
+  // DinD runs a single daemon on shared storage; bringing several sandbox
+  // containers up at once makes every container slow to become ready. Queue
+  // only the create/start/wait path so containers come up one at a time while
+  // other runtimes (shared pool, local, remote HTTP) keep connecting in parallel.
+  private withDindStartLock<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.dindStartChain.then(fn, fn);
+    this.dindStartChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
     return run;
   }
 
@@ -349,69 +363,71 @@ export class SandboxService {
         }
       }
 
-      for (const container of existing) {
-        await this.stopAndRemoveContainer(container.Id);
-      }
-      await this.removeNetworksForServer(name);
+      return this.withDindStartLock(async () => {
+        for (const container of existing) {
+          await this.stopAndRemoveContainer(container.Id);
+        }
+        await this.removeNetworksForServer(name);
 
-      await this.ensureImage(spec.image);
-      await this.ensureHomeVolume(spec.volumeName, spec.volumeLabels);
-      await this.ensureDataVolume(spec);
-      await this.ensureNetwork(spec.networkName, spec.networkLabels);
+        await this.ensureImage(spec.image);
+        await this.ensureHomeVolume(spec.volumeName, spec.volumeLabels);
+        await this.ensureDataVolume(spec);
+        await this.ensureNetwork(spec.networkName, spec.networkLabels);
 
-      let containerId: string | undefined;
-      try {
-        // Clear any stale container with this exact name (even one left in the
-        // Created state by an interrupted previous attempt).
-        await this.client.removeContainer(spec.containerName, true).catch(() => undefined);
+        let containerId: string | undefined;
         try {
-          containerId = (
-            await this.client.createContainer(spec.containerName, spec.createConfig)
-          ).Id;
-        } catch (error) {
-          if (error instanceof DockerApiError && error.statusCode === 409) {
-            const conflict = (
-              await this.client.listContainers(MANAGED_LABEL_FILTERS)
-            ).find((container) =>
-              container.Names?.some((candidate) => candidate === `/${spec.containerName}`),
-            );
-            if (conflict) await this.stopAndRemoveContainer(conflict.Id);
+          // Clear any stale container with this exact name (even one left in the
+          // Created state by an interrupted previous attempt).
+          await this.client.removeContainer(spec.containerName, true).catch(() => undefined);
+          try {
             containerId = (
               await this.client.createContainer(spec.containerName, spec.createConfig)
             ).Id;
-          } else {
-            throw error;
+          } catch (error) {
+            if (error instanceof DockerApiError && error.statusCode === 409) {
+              const conflict = (
+                await this.client.listContainers(MANAGED_LABEL_FILTERS)
+              ).find((container) =>
+                container.Names?.some((candidate) => candidate === `/${spec.containerName}`),
+              );
+              if (conflict) await this.stopAndRemoveContainer(conflict.Id);
+              containerId = (
+                await this.client.createContainer(spec.containerName, spec.createConfig)
+              ).Id;
+            } else {
+              throw error;
+            }
           }
+          await this.client.startContainer(containerId);
+          const inspected = await this.client.inspectContainer(containerId);
+          const port = extractAssignedPort(inspected);
+          if (!port) throw new Error('Sandbox container did not expose an MCP port');
+          await this.waitForReady(this.settings.host, port, liveSettings.startTimeoutMs);
+          logger.log(
+            `Sandbox container ready for ${name}: ${spec.containerName} on ${this.settings.host}:${port}`,
+          );
+          this.acquireLease(containerId, name);
+          const baseUrl = `http://${this.settings.host}:${port}`;
+          if (!spec.useAgent) this.attachLogFollower(name, containerId);
+          return {
+            url: spec.useAgent ? baseUrl : `${baseUrl}/mcp`,
+            baseUrl,
+            token: spec.authToken,
+            containerId,
+            containerName: spec.containerName,
+            profile: spec.profile,
+            useAgent: spec.useAgent,
+          };
+        } catch (error) {
+          throw await this.cleanupAfterFailedStart(
+            name,
+            containerId,
+            spec.containerName,
+            spec.networkName,
+            error,
+          );
         }
-        await this.client.startContainer(containerId);
-        const inspected = await this.client.inspectContainer(containerId);
-        const port = extractAssignedPort(inspected);
-        if (!port) throw new Error('Sandbox container did not expose an MCP port');
-        await this.waitForReady(this.settings.host, port, liveSettings.startTimeoutMs);
-        logger.log(
-          `Sandbox container ready for ${name}: ${spec.containerName} on ${this.settings.host}:${port}`,
-        );
-        this.acquireLease(containerId, name);
-        const baseUrl = `http://${this.settings.host}:${port}`;
-        if (!spec.useAgent) this.attachLogFollower(name, containerId);
-        return {
-          url: spec.useAgent ? baseUrl : `${baseUrl}/mcp`,
-          baseUrl,
-          token: spec.authToken,
-          containerId,
-          containerName: spec.containerName,
-          profile: spec.profile,
-          useAgent: spec.useAgent,
-        };
-      } catch (error) {
-        throw await this.cleanupAfterFailedStart(
-          name,
-          containerId,
-          spec.containerName,
-          spec.networkName,
-          error,
-        );
-      }
+      });
     });
   }
 

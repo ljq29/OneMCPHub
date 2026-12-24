@@ -376,4 +376,41 @@ describe('SandboxService', () => {
     await service.release(handle.containerId);
     expect(fake.removeContainer).not.toHaveBeenCalled();
   });
+  it('serializes sandbox container startup across servers so DinD sees one start at a time', async () => {
+    const fake = createFakeClient();
+    let active = 0;
+    let maxActive = 0;
+    let nextId = 0;
+    let readyCount = 0;
+    const readyCountsAtStart: number[] = [];
+
+    fake.createContainer.mockImplementation(async () => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      return { Id: `container-${++nextId}` };
+    });
+    fake.startContainer.mockImplementation(async () => {
+      readyCountsAtStart.push(readyCount);
+    });
+    fake.inspectContainer.mockImplementation(async (id: string) =>
+      runningInspect(id === 'container-1' ? '32768' : '32769'),
+    );
+    const waitForReady = jest.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      active -= 1;
+      readyCount += 1;
+    });
+    const service = makeService(fake, waitForReady);
+
+    await Promise.all([
+      service.ensure('fetch', config),
+      service.ensure('time', config),
+    ]);
+
+    expect(fake.createContainer).toHaveBeenCalledTimes(2);
+    expect(fake.startContainer).toHaveBeenCalledTimes(2);
+    expect(maxActive).toBe(1);
+    expect(readyCountsAtStart).toEqual([0, 1]);
+  });
 });
