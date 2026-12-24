@@ -1,6 +1,8 @@
 import {
+  GENERAL_NETWORK_NAME,
   SANDBOX_DEFAULT_ENV,
   buildSandboxSpec,
+  resolveEffectiveRuntimeMode,
   resolveSandboxDecision,
   resolveSandboxSettings,
   sandboxAuthToken,
@@ -21,6 +23,7 @@ const baseSettings: SandboxSettings = {
   pidsLimit: 256,
   defaultEnabled: false,
   startTimeoutMs: 20000,
+  maxMemoryMb: 0,
 };
 
 const baseConfig: ServerConfig = {
@@ -91,13 +94,13 @@ describe('sandbox config', () => {
     });
     expect(
       resolveSandboxDecision({ ...baseConfig, sandbox: true }, baseSettings),
-    ).toEqual({ enabled: true });
+    ).toEqual({ enabled: true, profile: 'sandbox' });
     expect(
       resolveSandboxDecision({ ...baseConfig, sandbox: { memoryMb: 1024 } }, baseSettings),
-    ).toEqual({ enabled: true });
+    ).toEqual({ enabled: true, profile: 'sandbox' });
     expect(
       resolveSandboxDecision(baseConfig, { ...baseSettings, defaultEnabled: true }),
-    ).toEqual({ enabled: true });
+    ).toEqual({ enabled: true, profile: 'sandbox' });
     expect(
       resolveSandboxDecision({ ...baseConfig, sandbox: false }, { ...baseSettings, defaultEnabled: true }),
     ).toEqual({ enabled: false, reason: 'config-disabled' });
@@ -136,6 +139,44 @@ describe('sandbox config', () => {
       resolveSandboxDecision({ ...baseConfig, sandbox: true, url: 'https://example.com/mcp' }, baseSettings),
     ).toEqual({ enabled: false, reason: 'not-stdio' });
     expect(shouldRunInSandbox({ ...baseConfig, sandbox: true }, baseSettings)).toBe(true);
+  });
+
+  it('resolves general profile eligibility and fallbacks', () => {
+    const general = { ...baseConfig, sandbox: { profile: 'general' as const } };
+    expect(resolveSandboxDecision(general, baseSettings)).toEqual({
+      enabled: true,
+      profile: 'general',
+    });
+    expect(resolveEffectiveRuntimeMode(general, baseSettings)).toBe('general');
+    expect(resolveEffectiveRuntimeMode({ ...baseConfig, sandbox: false }, baseSettings)).toBe(
+      'local',
+    );
+    expect(resolveEffectiveRuntimeMode(general, { ...baseSettings, enabled: false })).toBe('local');
+
+    expect(
+      resolveSandboxDecision(
+        { ...general, perSessionClient: true },
+        baseSettings,
+      ),
+    ).toEqual({ enabled: false, reason: 'per-session-client' });
+    expect(resolveEffectiveRuntimeMode({ ...general, perSessionClient: true }, baseSettings)).toBe(
+      'local',
+    );
+    // Existing isolated sandbox behavior for perSessionClient is unchanged.
+    expect(
+      resolveSandboxDecision({ ...baseConfig, sandbox: true, perSessionClient: true }, baseSettings),
+    ).toEqual({ enabled: true, profile: 'sandbox' });
+
+    for (const extra of [
+      { credentialTemplate: [{ env: 'X', target: 'env' }] },
+      { staging: { adapter: 'ssh' } },
+      { requiresStdioOwnerGrant: true },
+      { proxy: { command: 'proxychains4' } },
+    ]) {
+      expect(
+        resolveSandboxDecision({ ...general, ...extra } as ServerConfig, baseSettings).enabled,
+      ).toBe(false);
+    }
   });
 
   it('generates stable, collision-free slugs and deterministic tokens', () => {
@@ -264,5 +305,44 @@ describe('sandbox config', () => {
       { TZ: 'Asia/Shanghai' },
     );
     expect(new Set([base.configHash, envChanged.configHash, argsChanged.configHash, memChanged.configHash]).size).toBe(4);
+  });
+
+  it('builds a general container spec with shared network and writable rootfs', () => {
+    const isolated = buildSandboxSpec('fetch', { ...baseConfig, sandbox: true }, baseSettings);
+    const general = buildSandboxSpec(
+      'fetch',
+      { ...baseConfig, sandbox: { profile: 'general' } },
+      baseSettings,
+    );
+
+    expect(general.profile).toBe('general');
+    expect(general.containerName).toBe(`mcphub-general-${sandboxSlug('fetch')}`);
+    expect(general.networkName).toBe(GENERAL_NETWORK_NAME);
+    expect(general.volumeName).toBe(isolated.volumeName);
+    expect(general.configHash).not.toBe(isolated.configHash);
+
+    const cfg = general.createConfig as any;
+    expect(cfg.Cmd).toEqual((isolated.createConfig as any).Cmd);
+    expect(cfg.Labels).toMatchObject({
+      'mcphub.sandbox': '1',
+      'mcphub.server': 'fetch',
+      'mcphub.kind': 'container',
+      'mcphub.profile': 'general',
+      'mcphub.config-hash': general.configHash,
+    });
+    expect(cfg.HostConfig).toMatchObject({
+      ReadonlyRootfs: false,
+      CapDrop: ['ALL'],
+      SecurityOpt: ['no-new-privileges:true'],
+      NetworkMode: GENERAL_NETWORK_NAME,
+      PortBindings: { '8000/tcp': [{ HostPort: '' }] },
+    });
+    expect(cfg.HostConfig).not.toHaveProperty('Tmpfs');
+    expect(general.networkLabels).toEqual({
+      'mcphub.sandbox': '1',
+      'mcphub.kind': 'network',
+      'mcphub.scope': 'general',
+    });
+    expect(general.networkLabels).not.toHaveProperty('mcphub.server');
   });
 });

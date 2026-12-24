@@ -20,6 +20,39 @@ describe('server runtime filtering helpers', () => {
     ).toBe('remote');
   });
 
+  it('classifies general containers distinctly from isolated sandboxes and Hub local', () => {
+    expect(
+      getServerRuntimeKind(
+        make({
+          name: 'gen-live',
+          sandboxed: true,
+          runtimeMode: 'general',
+          config: { type: 'stdio', sandbox: { profile: 'general' } },
+        }),
+      ),
+    ).toBe('general');
+    expect(
+      getServerRuntimeKind(
+        make({ name: 'gen-cfg', sandboxed: true, config: { type: 'stdio', sandbox: { profile: 'general' } } }),
+      ),
+    ).toBe('general');
+    expect(
+      getServerRuntimeKind(
+        make({ name: 'gen-preview', config: { type: 'stdio', sandbox: { profile: 'general' } } }),
+      ),
+    ).toBe('general');
+    expect(
+      getServerRuntimeKind(
+        make({ name: 'iso', sandboxed: true, runtimeMode: 'sandbox', config: { type: 'stdio', sandbox: true } }),
+      ),
+    ).toBe('sandbox');
+    expect(
+      getServerRuntimeKind(
+        make({ name: 'local-fb', runtimeMode: 'local', config: { type: 'stdio', sandbox: { profile: 'general' } } }),
+      ),
+    ).toBe('local');
+  });
+
   it('sorts page results with the supplied comparator before slicing', () => {
     const a = make({ name: 'a' });
     const b = make({ name: 'b' });

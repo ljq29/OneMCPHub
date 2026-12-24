@@ -865,6 +865,16 @@ describe('sandbox form payload round-trip', () => {
     });
     expect(enabledPayload.sandbox).toEqual({ image: 'custom/image:1', memoryMb: 1024, cpus: 0.5 });
 
+    const { config: generalPayload } = buildServerPayload({
+      formData: {
+        name: 'time', url: '', command: 'uvx', arguments: '', args: ['mcp-server-time'],
+        env: [], headers: [],
+        sandbox: { profile: 'general', memoryMb: 768 },
+      } as any,
+      serverType: 'stdio', envVars: [], headerVars: [],
+    });
+    expect(generalPayload.sandbox).toEqual({ profile: 'general', memoryMb: 768 });
+
     const { config: disabledPayload } = buildServerPayload({
       formData: {
         name: 'remote', url: 'https://example.com/mcp', command: '', arguments: '',

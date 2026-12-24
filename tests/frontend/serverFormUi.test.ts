@@ -5,6 +5,8 @@ import type { ServerFormData } from '../../frontend/src/types';
 import {
   getAvailableServerFormTabs,
   getServerFormConfiguredTabs,
+  sandboxModeToSelectValue,
+  sandboxSelectValueToConfig,
   validateServerForm,
 } from '../../frontend/src/utils/serverFormUi';
 
@@ -382,5 +384,28 @@ describe('serverFormUi helpers', () => {
         }
       }
     });
+  });
+});
+
+describe('sandbox runtime mode select mapping', () => {
+  it('maps stored sandbox config to select values', () => {
+    expect(sandboxModeToSelectValue(undefined)).toBe('');
+    expect(sandboxModeToSelectValue(false)).toBe('false');
+    expect(sandboxModeToSelectValue(true)).toBe('true');
+    expect(sandboxModeToSelectValue({ memoryMb: 1024 })).toBe('true');
+    expect(sandboxModeToSelectValue({ profile: 'sandbox' })).toBe('true');
+    expect(sandboxModeToSelectValue({ profile: 'general' })).toBe('general');
+    expect(sandboxModeToSelectValue({ profile: 'general', memoryMb: 768 })).toBe('general');
+  });
+
+  it('maps select values to config while preserving overrides', () => {
+    expect(sandboxSelectValueToConfig('', { profile: 'general' })).toBeUndefined();
+    expect(sandboxSelectValueToConfig('false', { profile: 'general' })).toBe(false);
+    expect(sandboxSelectValueToConfig('general', true)).toEqual({ profile: 'general' });
+    expect(
+      sandboxSelectValueToConfig('general', { image: 'img:1', memoryMb: 1024, profile: 'sandbox' }),
+    ).toEqual({ image: 'img:1', memoryMb: 1024, profile: 'general' });
+    expect(sandboxSelectValueToConfig('true', { profile: 'general' })).toBe(true);
+    expect(sandboxSelectValueToConfig('true', { profile: 'general', cpus: 2 })).toEqual({ cpus: 2 });
   });
 });

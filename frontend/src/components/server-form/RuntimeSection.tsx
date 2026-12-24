@@ -12,7 +12,12 @@ import {
   SSH_STAGING_PINNED_SPEC,
   type StagingAdapterValue,
 } from '@/utils/fileStaging';
-import type { ServerType } from '../../utils/serverFormUi';
+import {
+  sandboxModeToSelectValue,
+  sandboxSelectValueToConfig,
+  type SandboxModeSelectValue,
+  type ServerType,
+} from '../../utils/serverFormUi';
 import { FieldLabel, FORM_CONTROL_CLASS, SectionCard } from './FormPrimitives';
 import { Switch } from '@/components/ui/ToggleGroup';
 import { Select } from '@/components/ui/Select';
@@ -457,46 +462,39 @@ export const RuntimeSection: React.FC<RuntimeSectionProps> = ({
 
       {serverType === 'stdio' && (
         <SectionCard
-          title={t('server.sandboxTitle', 'Container Sandbox')}
+          title={t('server.sandboxTitle', 'Container Runtime')}
           description={t(
             'server.sandboxDescription',
-            'Run this stdio server inside an isolated Docker sandbox container with its own memory, CPU, filesystem and network limits. Requires the hub sandbox runtime to be enabled.',
+            'Run this stdio server in DinD containers. General containers share a Docker network and have a writable filesystem; isolated sandboxes enforce strict per-server limits. Requires the hub sandbox runtime (MCP_SANDBOX_ENABLED=true). Personal credentials, file staging, owner grants, proxy and (for general) per-session clients fall back to Hub local.',
           )}
         >
           <div className="space-y-3">
             <div>
               <FieldLabel htmlFor="sandboxMode">
-                {t('server.sandboxModeLabel', 'Sandbox mode')}
+                {t('server.sandboxModeLabel', 'Runtime mode')}
               </FieldLabel>
               <Select
                 id="sandboxMode"
                 className="w-full max-w-[280px]"
-                value={
-                  formData.sandbox === undefined
-                    ? ''
-                    : formData.sandbox === false
-                      ? 'false'
-                      : 'true'
-                }
+                value={sandboxModeToSelectValue(formData.sandbox)}
                 onChange={(nextValue) => {
                   onFieldMutated();
-                  setFormData((prev) => {
-                    if (nextValue === '') return { ...prev, sandbox: undefined };
-                    if (nextValue === 'false') return { ...prev, sandbox: false };
-                    const current =
-                      typeof prev.sandbox === 'object' && prev.sandbox !== null
-                        ? prev.sandbox
-                        : undefined;
-                    return { ...prev, sandbox: current ?? true };
-                  });
+                  setFormData((prev) => ({
+                    ...prev,
+                    sandbox: sandboxSelectValueToConfig(
+                      nextValue as SandboxModeSelectValue,
+                      prev.sandbox,
+                    ),
+                  }));
                 }}
                 options={[
                   {
                     value: '',
                     label: t('server.sandboxModeDefault', 'Follow global default'),
                   },
-                  { value: 'true', label: t('server.sandboxModeEnabled', 'Enabled (sandboxed)') },
-                  { value: 'false', label: t('server.sandboxModeDisabled', 'Disabled (local)') },
+                  { value: 'true', label: t('server.sandboxModeEnabled', 'Isolated sandbox') },
+                  { value: 'general', label: t('server.sandboxModeGeneral', 'General container') },
+                  { value: 'false', label: t('server.sandboxModeDisabled', 'Hub local') },
                 ]}
               />
             </div>

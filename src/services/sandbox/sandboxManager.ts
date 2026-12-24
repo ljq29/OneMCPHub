@@ -1,11 +1,12 @@
 import net from 'node:net';
 import { logger } from '../../utils/logger.js';
 import { withServerLogContext } from '../../utils/serverLogContext.js';
-import type { ServerConfig } from '../../types/index.js';
+import type { SandboxProfile, ServerConfig } from '../../types/index.js';
 import {
   buildSandboxSpec,
   resolveSandboxDecision,
   resolveSandboxSettings,
+  sandboxHomeVolumeName,
   SANDBOX_CONTAINER_PORT,
   SANDBOX_LABEL_KIND,
   SANDBOX_LABEL_MANAGED,
@@ -24,6 +25,7 @@ export interface SandboxHandle {
   token: string;
   containerId: string;
   containerName: string;
+  profile: SandboxProfile;
 }
 
 export interface SandboxResourceStat {
@@ -101,6 +103,7 @@ export class SandboxService {
   private waitForReady: (host: string, port: number, timeoutMs: number) => Promise<void>;
   private locks = new Map<string, Promise<unknown>>();
   private logFollowers = new Map<string, () => void>();
+  private leases = new Map<string, { serverName: string; count: number }>();
 
   constructor(
     client: DockerEngineClient,
@@ -163,6 +166,38 @@ export class SandboxService {
         // ignore
       }
     }
+  }
+
+  private acquireLease(containerId: string, serverName: string): void {
+    const existing = this.leases.get(containerId);
+    if (existing) existing.count += 1;
+    else this.leases.set(containerId, { serverName, count: 1 });
+  }
+
+  private clearLeasesForServer(serverName: string): void {
+    for (const [containerId, lease] of this.leases.entries()) {
+      if (lease.serverName === serverName) this.leases.delete(containerId);
+    }
+  }
+
+  async release(containerId: string): Promise<void> {
+    const lease = this.leases.get(containerId);
+    if (!lease) return;
+    if (lease.count > 1) {
+      lease.count -= 1;
+      return;
+    }
+    this.leases.delete(containerId);
+    await this.withLock(lease.serverName, async () => {
+      const containers = await this.findContainersForServer(lease.serverName).catch(() => []);
+      const target = containers.find((candidate) => candidate.Id === containerId);
+      if (target) {
+        await this.stopAndRemoveContainer(target.Id);
+      }
+      if (containers.every((candidate) => candidate.Id === containerId)) {
+        await this.removeNetworksForServer(lease.serverName);
+      }
+    });
   }
 
   private attachLogFollower(serverName: string, containerId: string): void {
@@ -273,11 +308,13 @@ export class SandboxService {
           const port = extractAssignedPort(inspected);
           if (port) {
             this.attachLogFollower(name, container.Id);
+            this.acquireLease(container.Id, name);
             return {
               url: `http://${this.settings.host}:${port}/mcp`,
               token: spec.authToken,
               containerId: container.Id,
               containerName: spec.containerName,
+              profile: spec.profile,
             };
           }
         }
@@ -325,11 +362,13 @@ export class SandboxService {
         logger.log(
           `Sandbox container ready for ${name}: ${spec.containerName} on ${this.settings.host}:${port}`,
         );
+        this.acquireLease(containerId, name);
         return {
           url: `http://${this.settings.host}:${port}/mcp`,
           token: spec.authToken,
           containerId,
           containerName: spec.containerName,
+          profile: spec.profile,
         };
       } catch (error) {
         throw await this.cleanupAfterFailedStart(
@@ -391,7 +430,7 @@ export class SandboxService {
     return { containers, ...(storage ? { storage } : {}) };
   }
 
-  async remove(name: string): Promise<void> {
+  async remove(name: string, options?: { purgeHome?: boolean }): Promise<void> {
     return this.withLock(name, async () => {
       try {
         const containers = await this.findContainersForServer(name);
@@ -399,6 +438,12 @@ export class SandboxService {
           await this.stopAndRemoveContainer(container.Id);
         }
         await this.removeNetworksForServer(name);
+        this.clearLeasesForServer(name);
+        if (options?.purgeHome) {
+          await this.client.removeVolume(sandboxHomeVolumeName(name)).catch((error) => {
+            logger.warn('Failed to remove sandbox home volume', { serverName: name, error });
+          });
+        }
       } catch (error) {
         logger.warn('Failed to remove sandbox for server', { serverName: name, error });
       }
@@ -424,6 +469,7 @@ export class SandboxService {
         });
       }
     }
+    this.leases.clear();
     return removed;
   }
 }
@@ -457,6 +503,10 @@ export const ensureSandbox = (
   env: Record<string, string> = {},
 ): Promise<SandboxHandle> => getSandboxService().ensure(name, config, env);
 
-export const removeSandbox = (name: string): Promise<void> => getSandboxService().remove(name);
+export const releaseSandbox = (containerId: string): Promise<void> =>
+  getSandboxService().release(containerId);
+
+export const removeSandbox = (name: string, options?: { purgeHome?: boolean }): Promise<void> =>
+  getSandboxService().remove(name, options);
 
 export const cleanupOrphanSandboxes = (): Promise<number> => getSandboxService().cleanupAll();

@@ -225,6 +225,7 @@ export interface MyCredentialBinding {
 
 // Server config types
 export interface ServerSandboxConfig {
+  profile?: 'sandbox' | 'general';
   image?: string;
   memoryMb?: number;
   cpus?: number;
@@ -405,6 +406,7 @@ export interface Server {
   protocolVersion?: string;
   requestScoped?: boolean;
   sandboxed?: boolean;
+  runtimeMode?: 'sandbox' | 'general' | 'local';
   version?: string;
   owner?: string;
   visibility?: 'private' | 'group' | 'public';

@@ -25,8 +25,8 @@ export const getServerFilterCounts = (servers: Server[]) => ({
   disabled: servers.filter((server) => server.enabled === false).length,
 });
 
-export type ServerRuntimeFilter = 'all' | 'sandbox' | 'local' | 'remote';
-export type ServerRuntimeKind = 'sandbox' | 'local' | 'remote';
+export type ServerRuntimeFilter = 'all' | 'sandbox' | 'general' | 'local' | 'remote';
+export type ServerRuntimeKind = 'sandbox' | 'general' | 'local' | 'remote';
 
 export const getServerRuntimeKind = (server: Server): ServerRuntimeKind => {
   const type = server.config?.type;
@@ -40,12 +40,24 @@ export const getServerRuntimeKind = (server: Server): ServerRuntimeKind => {
   ) {
     return 'remote';
   }
-  if (
-    server.sandboxed === true ||
-    (server.sandboxed === undefined &&
-      server.config?.sandbox !== undefined &&
-      server.config?.sandbox !== false)
-  ) {
+  if (server.runtimeMode) return server.runtimeMode;
+  if (server.sandboxed === true) {
+    if (
+      typeof server.config?.sandbox === 'object' &&
+      server.config.sandbox !== null &&
+      server.config.sandbox.profile === 'general'
+    ) {
+      return 'general';
+    }
+    return 'sandbox';
+  }
+  if (server.sandboxed === undefined && server.config?.sandbox) {
+    if (
+      typeof server.config.sandbox === 'object' &&
+      server.config.sandbox.profile === 'general'
+    ) {
+      return 'general';
+    }
     return 'sandbox';
   }
   return 'local';

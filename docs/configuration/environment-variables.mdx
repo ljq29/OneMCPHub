@@ -294,29 +294,55 @@ Values in `.env` are used as written: `${VAR}` references inside `.env` are not 
 
 ## Container sandbox runtime
 
-Stdio MCP servers can optionally run inside isolated Docker sandbox containers
-managed through a Docker-in-Docker sidecar. Each sandbox is a separate
-container with its own memory/CPU limits, read-only rootfs, dedicated network and
-a persistent `/home/mcp` cache volume. Inside the container, `mcp-proxy` turns
-the configured stdio command into a Streamable HTTP endpoint that the hub
-connects to; the normal Bearer key/`?key=` behavior exposed by the hub does not
-change.
+Stdio MCP servers can optionally run inside Docker containers managed through a
+Docker-in-Docker sidecar. Inside each container, `mcp-proxy` turns the configured
+stdio command into a Streamable HTTP endpoint that the hub connects to; the
+normal Bearer key/`?key=` behavior exposed by the hub does not change.
+
+Two container profiles are available:
+
+- **Isolated sandbox** (`sandbox: true` or `sandbox: { ... }` without `profile`):
+  per-server container (`mcphub-sandbox-*`), dedicated bridge network, read-only
+  rootfs with a `noexec` `/tmp` tmpfs, memory/CPU/Pids limits, and a persistent
+  `/home/mcp` volume.
+- **General container** (`sandbox: { "profile": "general", ... }`): per-server
+  container (`mcphub-general-*`) that shares the bridge network `mcphub-sb-general`
+  and has a writable container rootfs and executable `/tmp`. It keeps non-root user
+  `1000:1000`, `CapDrop: ALL`, `no-new-privileges`, `mcp-proxy` bearer auth and
+  per-container memory/CPU limits. When many servers use general containers at
+  once, their endpoints are protected by their per-server bearer tokens rather
+  than network isolation.
+- **Hub local** (`sandbox: false`, or fallback): child process spawned directly
+  inside the mcphub container.
+
+Containers run as long as at least one upstream transport holds a lease on them
+(reference counted per container ID). Closing the last lease removes the
+container (and its per-server network, if any) while keeping the persistent
+`/home/mcp` volume. With `startOnDemand`, idle shutdown therefore releases the
+container and a later tool call recreates it. On hub startup, orphaned managed
+containers and networks are cleaned up and containers are recreated on connect;
+`/home/mcp` volumes survive restarts. **Reinstall** on a containerized server
+removes its container and its `/home/mcp` volume before reconnecting so package
+caches are genuinely refreshed.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `MCP_SANDBOX_ENABLED` | `false` | Enable the container sandbox runtime. Must be `true` for any stdio server to run sandboxed. |
+| `MCP_SANDBOX_ENABLED` | `false` | Enable the container runtime (both isolated sandbox and general container profiles). Must be `true` for any stdio server to run in a container. |
 | `MCP_SANDBOX_DOCKER_HOST` | `unix:///var/run/mcphub-dind/docker.sock` | Docker Engine API endpoint of the sandbox daemon (unix socket or `tcp://host:port`). For a DinD sidecar, share the socket through a volume. |
 | `MCP_SANDBOX_IMAGE` | `ghcr.io/ljq29/onemcphub-sandbox:latest` | Default sandbox image containing `mcp-proxy`, Node.js and `uv`. Can be overridden per server with `sandbox.image`. |
 | `MCP_SANDBOX_HOST` | `mcphub-dind` | Hostname or IP that the hub uses to reach published sandbox ports (the DinD container name on the shared network). |
-| `MCP_SANDBOX_DEFAULT_MEMORY_MB` | `512` | Default per-sandbox memory limit in MiB. Override with `sandbox.memoryMb`. |
-| `MCP_SANDBOX_DEFAULT_CPUS` | `1` | Default per-sandbox CPU limit in cores. Override with `sandbox.cpus`. |
+| `MCP_SANDBOX_DEFAULT_MEMORY_MB` | `512` | Default per-container memory limit in MiB. Override with `sandbox.memoryMb`. |
+| `MCP_SANDBOX_DEFAULT_CPUS` | `1` | Default per-container CPU limit in cores. Override with `sandbox.cpus`. |
 | `MCP_SANDBOX_PIDS_LIMIT` | `256` | Maximum number of processes inside each sandbox container. |
-| `MCP_SANDBOX_DEFAULT` | `false` | Whether stdio servers without an explicit `sandbox` setting run in a sandbox by default. `sandbox: true/false` on the server always overrides this. |
+| `MCP_SANDBOX_DEFAULT` | `false` | Whether stdio servers without an explicit `sandbox` setting run in an isolated sandbox by default. `sandbox: false`, `sandbox: true` or `sandbox.profile` on the server always overrides this. |
 | `MCP_SANDBOX_START_TIMEOUT_MS` | `60000` | How long the hub waits for a new sandbox container's MCP endpoint to accept connections. |
-| `MCP_SANDBOX_MAX_MEMORY_MB` | `0` | Sandbox memory budget shown in the `/servers` resource overview. `0` uses the sum of the sandbox container limits (set to the DinD container limit, e.g. `6144`, to show the outer cap). |
+| `MCP_SANDBOX_MAX_MEMORY_MB` | `0` | Sandbox memory budget shown in the `/servers` resource overview. `0` uses the sum of the container limits (set to the DinD container limit, e.g. `6144`, to show the outer cap). |
 
 The sandbox image and containers default to Chinese package mirrors (`registry.npmmirror.com`, `pypi.tuna.tsinghua.edu.cn`, `npmmirror.com/mirrors/playwright`) and set `PLAYWRIGHT_MCP_SANDBOX=false` because Chromium's own sandbox cannot start under the container's no-new-privileges boundary; a server's own `env` can override them.
 
 Servers using personal credential slots, file staging, stdio owner grants or
-proxychains automatically fall back to local stdio execution.
+proxychains automatically fall back to Hub-local stdio execution. General
+containers also fall back to Hub local when `perSessionClient: true`, because a
+single `mcp-proxy` container wraps one stdio process and cannot provide
+process-per-session isolation.
 

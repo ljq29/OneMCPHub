@@ -1,6 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
 import { JWT_SECRET } from '../../config/jwt.js';
-import type { ServerConfig } from '../../types/index.js';
+import type { SandboxProfile, ServerConfig, ServerRuntimeMode } from '../../types/index.js';
 import { usesStdioTransport } from '../../utils/serverConfigValidation.js';
 import { hasCredentialTemplate } from '../../utils/credentialTemplate.js';
 import { hasStagedTools } from '../fileStaging/adapter.js';
@@ -23,6 +23,9 @@ export const SANDBOX_LABEL_MANAGED = 'mcphub.sandbox';
 export const SANDBOX_LABEL_SERVER = 'mcphub.server';
 export const SANDBOX_LABEL_KIND = 'mcphub.kind';
 export const SANDBOX_LABEL_CONFIG_HASH = 'mcphub.config-hash';
+export const SANDBOX_LABEL_PROFILE = 'mcphub.profile';
+
+export const GENERAL_NETWORK_NAME = 'mcphub-sb-general';
 
 export interface SandboxSettings {
   enabled: boolean;
@@ -85,7 +88,7 @@ export const isSandboxRuntimeEnabled = (settings = resolveSandboxSettings()): bo
   settings.enabled;
 
 export type SandboxDecision =
-  | { enabled: true }
+  | { enabled: true; profile: SandboxProfile }
   | {
       enabled: false;
       reason:
@@ -95,8 +98,17 @@ export type SandboxDecision =
         | 'credential-template'
         | 'staging'
         | 'owner-grant'
-        | 'proxy';
+        | 'proxy'
+        | 'per-session-client';
     };
+
+export const resolveSandboxProfileOption = (config: ServerConfig): SandboxProfile => {
+  const option = config.sandbox;
+  if (typeof option === 'object' && option !== null && option.profile === 'general') {
+    return 'general';
+  }
+  return 'sandbox';
+};
 
 export const resolveSandboxDecision = (
   config: ServerConfig,
@@ -104,6 +116,7 @@ export const resolveSandboxDecision = (
 ): SandboxDecision => {
   if (!settings.enabled) return { enabled: false, reason: 'runtime-disabled' };
   const option = config.sandbox;
+  const profile = resolveSandboxProfileOption(config);
   let wanted: boolean;
   if (option === false) wanted = false;
   else if (option === true || (typeof option === 'object' && option !== null)) wanted = true;
@@ -114,13 +127,24 @@ export const resolveSandboxDecision = (
   if (config.staging || hasStagedTools(config)) return { enabled: false, reason: 'staging' };
   if (config.requiresStdioOwnerGrant === true) return { enabled: false, reason: 'owner-grant' };
   if (config.proxy) return { enabled: false, reason: 'proxy' };
-  return { enabled: true };
+  if (profile === 'general' && config.perSessionClient === true) {
+    return { enabled: false, reason: 'per-session-client' };
+  }
+  return { enabled: true, profile };
 };
 
 export const shouldRunInSandbox = (
   config: ServerConfig,
   settings: SandboxSettings = resolveSandboxSettings(),
 ): boolean => resolveSandboxDecision(config, settings).enabled;
+
+export const resolveEffectiveRuntimeMode = (
+  config: ServerConfig,
+  settings: SandboxSettings = resolveSandboxSettings(),
+): ServerRuntimeMode => {
+  const decision = resolveSandboxDecision(config, settings);
+  return decision.enabled ? decision.profile : 'local';
+};
 
 export const sandboxAuthToken = (serverName: string): string =>
   createHmac('sha256', JWT_SECRET).update(`mcphub:sandbox-token:${serverName}`).digest('hex');
@@ -136,8 +160,12 @@ export const sandboxSlug = (serverName: string): string => {
   return `${ascii}-${hash}`;
 };
 
+export const sandboxHomeVolumeName = (serverName: string): string =>
+  `mcphub-sandbox-home-${sandboxSlug(serverName)}`;
+
 export interface SandboxContainerSpec {
   serverName: string;
+  profile: SandboxProfile;
   image: string;
   memoryMb: number;
   cpus: number;
@@ -160,6 +188,7 @@ export const buildSandboxSpec = (
 ): SandboxContainerSpec => {
   const override =
     typeof config.sandbox === 'object' && config.sandbox !== null ? config.sandbox : {};
+  const profile: SandboxProfile = override.profile === 'general' ? 'general' : 'sandbox';
   const image = override.image?.trim() || settings.image;
   const memoryMb = override.memoryMb ?? settings.defaultMemoryMb;
   const cpus = override.cpus ?? settings.defaultCpus;
@@ -191,11 +220,12 @@ export const buildSandboxSpec = (
   ];
 
   const slug = sandboxSlug(serverName);
-  const containerName = `mcphub-sandbox-${slug}`;
-  const networkName = `mcphub-sb-${slug}`;
-  const volumeName = `mcphub-sandbox-home-${slug}`;
+  const containerName = profile === 'general' ? `mcphub-general-${slug}` : `mcphub-sandbox-${slug}`;
+  const networkName = profile === 'general' ? GENERAL_NETWORK_NAME : `mcphub-sb-${slug}`;
+  const volumeName = sandboxHomeVolumeName(serverName);
 
   const hashInput = JSON.stringify({
+    profile,
     image,
     memoryMb,
     cpus,
@@ -212,10 +242,18 @@ export const buildSandboxSpec = (
     [SANDBOX_LABEL_SERVER]: serverName,
   };
   const volumeLabels = { ...managedLabels, [SANDBOX_LABEL_KIND]: 'home' };
-  const networkLabels = { ...managedLabels, [SANDBOX_LABEL_KIND]: 'network' };
+  const networkLabels: Record<string, string> =
+    profile === 'general'
+      ? {
+          [SANDBOX_LABEL_MANAGED]: '1',
+          [SANDBOX_LABEL_KIND]: 'network',
+          'mcphub.scope': 'general',
+        }
+      : { ...managedLabels, [SANDBOX_LABEL_KIND]: 'network' };
   const containerLabels = {
     ...managedLabels,
     [SANDBOX_LABEL_KIND]: 'container',
+    [SANDBOX_LABEL_PROFILE]: profile,
     [SANDBOX_LABEL_CONFIG_HASH]: configHash,
   };
 
@@ -237,8 +275,8 @@ export const buildSandboxSpec = (
       ShmSize: 256 * 1024 * 1024,
       CapDrop: ['ALL'],
       SecurityOpt: ['no-new-privileges:true'],
-      ReadonlyRootfs: true,
-      Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=256m' },
+      ReadonlyRootfs: profile !== 'general',
+      ...(profile !== 'general' ? { Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=256m' } } : {}),
       NetworkMode: networkName,
       PortBindings: { [`${SANDBOX_CONTAINER_PORT}/tcp`]: [{ HostPort: '' }] },
       Mounts: [{ Type: 'volume', Source: volumeName, Target: '/home/mcp' }],
@@ -248,6 +286,7 @@ export const buildSandboxSpec = (
 
   return {
     serverName,
+    profile,
     image,
     memoryMb,
     cpus,

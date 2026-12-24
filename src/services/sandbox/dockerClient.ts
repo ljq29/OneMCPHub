@@ -282,6 +282,15 @@ export class DockerEngineClient {
     );
   }
 
+  async removeVolume(name: string): Promise<void> {
+    await this.requestJson(
+      'DELETE',
+      `/volumes/${encodeURIComponent(name)}?force=true`,
+      undefined,
+      { allowNotFound: true, timeoutMs: 30_000 },
+    );
+  }
+
   async listNetworks(labelFilters: string[]): Promise<DockerNetworkSummary[]> {
     const filters = encodeURIComponent(JSON.stringify({ label: labelFilters }));
     return (

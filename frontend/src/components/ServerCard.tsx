@@ -235,9 +235,18 @@ const ServerCard = ({
   const isStdioServer =
     server.config?.type === 'stdio' ||
     (!server.config?.type && Boolean(server.config?.command));
-  const sandboxed =
-    server.sandboxed ??
-    (server.config?.sandbox !== undefined && server.config?.sandbox !== false);
+  const runtimeMode: 'sandbox' | 'general' | 'local' =
+    server.runtimeMode ??
+    (server.sandboxed !== undefined
+      ? server.sandboxed
+        ? 'sandbox'
+        : 'local'
+      : server.config?.sandbox !== undefined && server.config?.sandbox !== false
+        ? typeof server.config.sandbox === 'object' &&
+          server.config.sandbox.profile === 'general'
+          ? 'general'
+          : 'sandbox'
+        : 'local');
   const serverStagingAdapter = server.config?.staging?.adapter;
   const serverHasStagingAdapter = Boolean(serverStagingAdapter);
   // Reinstall is only available for stdio servers using npx or uvx
@@ -762,7 +771,7 @@ const ServerCard = ({
                   </span>
                 )}
                 {isStdioServer &&
-                  (sandboxed ? (
+                  (runtimeMode === 'sandbox' ? (
                     <span
                       className="hub-tag accent inline-flex items-center gap-1 flex-shrink-0"
                       style={{ fontSize: 11 }}
@@ -773,6 +782,22 @@ const ServerCard = ({
                     >
                       <Box size={11} aria-hidden="true" />
                       {t('server.sandboxTag', 'Sandbox')}
+                    </span>
+                  ) : runtimeMode === 'general' ? (
+                    <span
+                      className="hub-tag inline-flex items-center gap-1 flex-shrink-0"
+                      style={{
+                        fontSize: 11,
+                        color: 'var(--hub-accent)',
+                        borderColor: 'var(--hub-accent)',
+                      }}
+                      title={t(
+                        'server.sandboxGeneralTagTitle',
+                        'Runs in a DinD general container (writable rootfs, shared network)',
+                      )}
+                    >
+                      <Box size={11} aria-hidden="true" />
+                      {t('server.sandboxGeneralTag', 'General container')}
                     </span>
                   ) : (
                     <span

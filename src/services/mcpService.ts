@@ -173,9 +173,15 @@ export {
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import {
   isSandboxRuntimeEnabled,
+  resolveEffectiveRuntimeMode,
   shouldRunInSandbox,
 } from './sandbox/sandboxConfig.js';
-import { cleanupOrphanSandboxes, ensureSandbox, removeSandbox } from './sandbox/sandboxManager.js';
+import {
+  cleanupOrphanSandboxes,
+  ensureSandbox,
+  releaseSandbox,
+  removeSandbox,
+} from './sandbox/sandboxManager.js';
 import {
   type Client,
   SSEClientTransport,
@@ -200,6 +206,8 @@ import { getUserDao } from '../dao/index.js';
 import {
   ServerInfo,
   ServerConfig,
+  SandboxProfile,
+  ServerRuntimeMode,
   Tool,
   Resource,
   ProxychainsConfig,
@@ -2317,7 +2325,7 @@ const runsOwnedStdio = (conf: ServerConfig | undefined): conf is ServerConfig & 
       conf.owner && usesStdioTransport(conf),
   );
 
-const sandboxTransports = new WeakSet<object>();
+const containerTransports = new WeakMap<object, SandboxProfile>();
 
 export const createTransportFromConfig = async (
   name: string,
@@ -2521,11 +2529,19 @@ export const createTransportFromConfig = async (
         } catch (error) {
           logger.warn('Error closing sandbox transport', { serverName: name, error });
         }
-        await removeSandbox(name);
+        try {
+          await releaseSandbox(sandboxHandle.containerId);
+        } catch (error) {
+          logger.warn('Error releasing sandbox container lease', {
+            serverName: name,
+            containerId: sandboxHandle.containerId,
+            error,
+          });
+        }
       };
-      sandboxTransports.add(sandboxTransport);
+      containerTransports.set(sandboxTransport, sandboxHandle.profile);
       logger.log(
-        `Server "${name}" running in sandbox container ${sandboxHandle.containerName} (${sandboxHandle.url})`,
+        `Server "${name}" running in ${sandboxHandle.profile} container ${sandboxHandle.containerName} (${sandboxHandle.url})`,
       );
       return sandboxTransport;
     }
@@ -4076,7 +4092,7 @@ export const getLocalStdioProcesses = (): Array<{ name: string; pid: number }> =
   const processes: Array<{ name: string; pid: number }> = [];
   for (const info of serverInfos) {
     if (!info.transport || info.enabled === false) continue;
-    if (sandboxTransports.has(info.transport as unknown as object)) continue;
+    if (containerTransports.has(info.transport as unknown as object)) continue;
     const pid = Number((info.transport as { pid?: unknown }).pid);
     if (!Number.isInteger(pid) || pid <= 0) continue;
     processes.push({ name: info.name, pid });
@@ -4233,9 +4249,12 @@ export const getServersInfo = async (
         const hasHiddenValues = serverConfig && hasHiddenServerValues(serverConfig);
         const resolvedType = inferServerType(serverConfig);
         const sandboxedConfig = (serverConfig ?? runtimeConfig) as ServerConfig;
-        const sandboxed = transport
-          ? sandboxTransports.has(transport as unknown as object)
-          : Boolean(sandboxedConfig && shouldRunInSandbox(sandboxedConfig));
+        const runtimeMode: ServerRuntimeMode = transport
+          ? (containerTransports.get(transport as unknown as object) ?? 'local')
+          : sandboxedConfig
+            ? resolveEffectiveRuntimeMode(sandboxedConfig)
+            : 'local';
+        const sandboxed = runtimeMode !== 'local';
         const oauthConnected = Boolean(
           serverConfig?.oauth?.accessToken || serverConfig?.oauth?.refreshToken,
         );
@@ -4291,6 +4310,7 @@ export const getServersInfo = async (
           createTime,
           enabled,
           sandboxed,
+          runtimeMode,
           ...(isRequestScopedTarget(runtimeConfig) || isRequestScopedTarget(serverConfig)
             ? { requestScoped: true }
             : {}),
@@ -4569,17 +4589,20 @@ export const reinstallServer = async (serverName: string): Promise<void> => {
     );
   }
 
-  // Mark server as pending reinstall (consumed by createTransportFromConfig for uvx)
-  pendingReinstalls.add(serverName);
-
   try {
-    // For npx, clear cache directory synchronously before reconnect.
-    // For uvx, this is a no-op — refresh is handled via --refresh flag injection.
-    // Pass the server's own arguments so the npx clear can be scoped to this
-    // server's package instead of discarding every npx server's install.
-    await clearRunnerCache(command, serverConfig.args || []);
+    if (shouldRunInSandbox(serverConfig)) {
+      // Containers mount a persistent /home/mcp volume, so Hub-local cache cleanup
+      // cannot reach their npx/uv caches. Drop the container and its home volume
+      // so the reconnect starts from a clean package cache.
+      await removeSandbox(serverName, { purgeHome: true });
+    } else {
+      pendingReinstalls.add(serverName);
+      // For npx, clear cache directory synchronously before reconnect.
+      // For uvx, this is a no-op — refresh is handled via --refresh flag injection.
+      await clearRunnerCache(command, serverConfig.args || []);
+    }
 
-    // Close and reconnect (will pick up pendingReinstalls flag for uvx)
+    // Close and reconnect (local uvx picks up pendingReinstalls; containers get a fresh home volume)
     await reconnectServer(serverName);
 
     logger.log(`Successfully initiated reinstall for server: ${serverName}`);

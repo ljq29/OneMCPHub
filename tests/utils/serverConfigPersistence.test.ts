@@ -1043,6 +1043,23 @@ describe('sandbox configuration normalization', () => {
     ).toThrow(/sandbox\.cpus/);
   });
 
+  it('normalizes sandbox profile and validates profile values', () => {
+    const base = { type: 'stdio' as const, command: 'npx' };
+    expect(normalizeServerConfigForPersistence({ ...base, sandbox: { profile: 'sandbox' } }).sandbox).toBe(true);
+    expect(
+      normalizeServerConfigForPersistence({ ...base, sandbox: { profile: 'general' } }).sandbox,
+    ).toEqual({ profile: 'general' });
+    expect(
+      normalizeServerConfigForPersistence({
+        ...base,
+        sandbox: { profile: 'general', memoryMb: 1024 },
+      }).sandbox,
+    ).toEqual({ profile: 'general', memoryMb: 1024 });
+    expect(() =>
+      normalizeServerConfigForPersistence({ ...base, sandbox: { profile: 'weird' as any } }),
+    ).toThrow(/sandbox\.profile/);
+  });
+
   it('keeps an own sandbox key when absent so a stored value can be cleared', () => {
     const normalized = normalizeServerConfigForPersistence({ type: 'stdio', command: 'npx' });
     expect(Object.prototype.hasOwnProperty.call(normalized, 'sandbox')).toBe(true);
@@ -1066,5 +1083,20 @@ describe('sandbox connection relevance', () => {
         { ...base, sandbox: { memoryMb: 1024 } },
       ),
     ).toBe(false);
+    expect(
+      hasConnectionRelevantChange(
+        { ...base, sandbox: true },
+        { ...base, sandbox: { profile: 'sandbox' } },
+      ),
+    ).toBe(false);
+    expect(
+      hasConnectionRelevantChange(base, { ...base, sandbox: { profile: 'general' } }),
+    ).toBe(true);
+    expect(
+      hasConnectionRelevantChange(
+        { ...base, sandbox: true },
+        { ...base, sandbox: { profile: 'general' } },
+      ),
+    ).toBe(true);
   });
 });

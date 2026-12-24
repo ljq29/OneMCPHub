@@ -755,7 +755,20 @@ const normalizeServerSandbox = (value: unknown): ServerConfig['sandbox'] => {
     throw new ServerConfigValidationError('sandbox must be a boolean or an object');
   }
   const raw = value as Record<string, unknown>;
-  const normalized: { image?: string; memoryMb?: number; cpus?: number } = {};
+  const normalized: {
+    profile?: 'general';
+    image?: string;
+    memoryMb?: number;
+    cpus?: number;
+  } = {};
+  if (raw.profile !== undefined && raw.profile !== null && raw.profile !== '') {
+    if (raw.profile !== 'sandbox' && raw.profile !== 'general') {
+      throw new ServerConfigValidationError(
+        'sandbox.profile must be either "sandbox" or "general"',
+      );
+    }
+    if (raw.profile === 'general') normalized.profile = 'general';
+  }
   if (raw.image !== undefined && raw.image !== null && raw.image !== '') {
     if (typeof raw.image !== 'string') {
       throw new ServerConfigValidationError('sandbox.image must be a string');

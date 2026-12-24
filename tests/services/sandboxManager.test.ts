@@ -13,6 +13,7 @@ const settings: SandboxSettings = {
   pidsLimit: 256,
   defaultEnabled: false,
   startTimeoutMs: 5000,
+  maxMemoryMb: 0,
 };
 
 const config: ServerConfig = {
@@ -35,6 +36,7 @@ const createFakeClient = () => {
     removeContainer: jest.fn().mockResolvedValue(undefined),
     inspectVolume: jest.fn().mockResolvedValue(null),
     createVolume: jest.fn().mockResolvedValue(undefined),
+    removeVolume: jest.fn().mockResolvedValue(undefined),
     createNetwork: jest.fn().mockResolvedValue('network-1'),
     removeNetwork: jest.fn().mockResolvedValue(undefined),
     containerLogsTail: jest.fn().mockResolvedValue('mcp-proxy log'),
@@ -204,5 +206,173 @@ describe('SandboxService', () => {
     expect(fake.removeContainer).toHaveBeenCalledWith('c2', true);
     expect(fake.removeNetwork).toHaveBeenCalledWith('n1');
     expect(fake.removeNetwork).toHaveBeenCalledTimes(1);
+  });
+
+  it('creates a general container on the shared general network', async () => {
+    const fake = createFakeClient();
+    fake.inspectContainer.mockResolvedValue(runningInspect('32790'));
+    const service = makeService(fake);
+    const generalConfig: ServerConfig = { ...config, sandbox: { profile: 'general' } };
+
+    const handle = await service.ensure('fetch', generalConfig);
+    expect(handle.profile).toBe('general');
+    expect(handle.containerName).toMatch(/^mcphub-general-/);
+    expect(fake.createNetwork).toHaveBeenCalledWith(
+      'mcphub-sb-general',
+      expect.not.objectContaining({ 'mcphub.server': 'fetch' }),
+    );
+    const createCfg = fake.createContainer.mock.calls[0][1] as any;
+    expect(createCfg.HostConfig.ReadonlyRootfs).toBe(false);
+    expect(createCfg.HostConfig.NetworkMode).toBe('mcphub-sb-general');
+  });
+
+  it('reference-counts leases so one transport closing does not kill shared containers', async () => {
+    const fake = createFakeClient();
+    const containers: any[] = [];
+    fake.listContainers.mockImplementation(async () =>
+      containers.map(({ Id, State, Labels }) => ({ Id, State, Labels })),
+    );
+    fake.createContainer.mockImplementation(async (_name: string, cfg: any) => {
+      containers.push({ Id: 'container-1', State: 'running', Labels: cfg.Labels });
+      return { Id: 'container-1' };
+    });
+    fake.removeContainer.mockImplementation(async (id: string) => {
+      const i = containers.findIndex((c) => c.Id === id);
+      if (i >= 0) containers.splice(i, 1);
+    });
+    fake.inspectContainer.mockResolvedValue(runningInspect('32791'));
+    const service = makeService(fake);
+
+    const h1 = await service.ensure('fetch', config);
+    const h2 = await service.ensure('fetch', config);
+    expect(h2.containerId).toBe(h1.containerId);
+    expect(fake.createContainer).toHaveBeenCalledTimes(1);
+    fake.removeContainer.mockClear();
+
+    await service.release(h1.containerId);
+    expect(fake.removeContainer).not.toHaveBeenCalled();
+
+    await service.release(h2.containerId);
+    expect(fake.removeContainer).toHaveBeenCalledTimes(1);
+    expect(fake.removeContainer).toHaveBeenCalledWith(h1.containerId, true);
+
+    // A repeated release for an already-released lease is a no-op.
+    await service.release(h1.containerId);
+    expect(fake.removeContainer).toHaveBeenCalledTimes(1);
+  });
+
+  it('never removes a replacement container when an old lease releases late', async () => {
+    const fake = createFakeClient();
+    const containers: any[] = [];
+    fake.listContainers.mockImplementation(async () =>
+      containers.map(({ Id, State, Labels }) => ({ Id, State, Labels })),
+    );
+    let seq = 1;
+    fake.createContainer.mockImplementation(async (_name: string, cfg: any) => {
+      const id = `container-${seq++}`;
+      containers.push({ Id: id, State: 'running', Labels: cfg.Labels });
+      return { Id: id };
+    });
+    fake.removeContainer.mockImplementation(async (id: string) => {
+      const i = containers.findIndex((c) => c.Id === id);
+      if (i >= 0) containers.splice(i, 1);
+    });
+    fake.inspectContainer.mockResolvedValue(runningInspect('32792'));
+    const service = makeService(fake);
+
+    const oldHandle = await service.ensure('fetch', config);
+    fake.removeContainer.mockClear();
+
+    // Change config hash so ensure replaces the container.
+    const nextHandle = await service.ensure('fetch', {
+      ...config,
+      sandbox: { profile: 'general' },
+    });
+    expect(nextHandle.containerId).not.toBe(oldHandle.containerId);
+
+    fake.removeContainer.mockClear();
+    await service.release(oldHandle.containerId);
+    expect(fake.removeContainer).not.toHaveBeenCalled();
+
+    await service.release(nextHandle.containerId);
+    expect(fake.removeContainer).toHaveBeenCalledTimes(1);
+    expect(fake.removeContainer).toHaveBeenCalledWith(nextHandle.containerId, true);
+  });
+
+  it('keeps the shared general network on single-server remove and purges home only when asked', async () => {
+    const fake = createFakeClient();
+    fake.listContainers.mockResolvedValue([
+      {
+        Id: 'g1',
+        Labels: {
+          'mcphub.sandbox': '1',
+          'mcphub.server': 'fetch',
+          'mcphub.kind': 'container',
+          'mcphub.profile': 'general',
+        },
+      },
+    ]);
+    fake.listNetworks.mockResolvedValue([
+      {
+        Id: 'shared-net',
+        Name: 'mcphub-sb-general',
+        Labels: { 'mcphub.sandbox': '1', 'mcphub.kind': 'network', 'mcphub.scope': 'general' },
+      },
+      {
+        Id: 'own-net',
+        Name: 'mcphub-sb-fetch-abc',
+        Labels: { 'mcphub.sandbox': '1', 'mcphub.server': 'fetch', 'mcphub.kind': 'network' },
+      },
+    ]);
+    const service = makeService(fake);
+
+    await service.remove('fetch');
+    expect(fake.removeNetwork).toHaveBeenCalledWith('own-net');
+    expect(fake.removeNetwork).not.toHaveBeenCalledWith('shared-net');
+    expect(fake.removeVolume).not.toHaveBeenCalled();
+
+    await service.remove('fetch', { purgeHome: true });
+    expect(fake.removeVolume).toHaveBeenCalledWith(expect.stringContaining('mcphub-sandbox-home-fetch-'));
+  });
+
+  it('cleanupAll clears leases and removes general containers and shared network', async () => {
+    const fake = createFakeClient();
+    const containers = [
+      {
+        Id: 'c1',
+        State: 'running',
+        Labels: {
+          'mcphub.sandbox': '1',
+          'mcphub.server': 'fetch',
+          'mcphub.kind': 'container',
+          'mcphub.profile': 'general',
+        },
+      },
+    ];
+    fake.listContainers.mockImplementation(async () => containers);
+    fake.createContainer.mockResolvedValue({ Id: 'c1' });
+    fake.inspectContainer.mockResolvedValue(runningInspect('32793'));
+    fake.removeContainer.mockImplementation(async (id: string) => {
+      const i = containers.findIndex((c) => c.Id === id);
+      if (i >= 0) containers.splice(i, 1);
+    });
+    const service = makeService(fake);
+    const handle = await service.ensure('fetch', { ...config, sandbox: { profile: 'general' } });
+    containers.push({
+      Id: handle.containerId,
+      State: 'running',
+      Labels: { 'mcphub.sandbox': '1', 'mcphub.kind': 'container' },
+    });
+
+    fake.listNetworks.mockResolvedValue([
+      { Id: 'gn', Name: 'mcphub-sb-general', Labels: { 'mcphub.sandbox': '1', 'mcphub.kind': 'network' } },
+    ]);
+    const count = await service.cleanupAll();
+    expect(count).toBeGreaterThanOrEqual(1);
+    expect(fake.removeNetwork).toHaveBeenCalledWith('gn');
+
+    fake.removeContainer.mockClear();
+    await service.release(handle.containerId);
+    expect(fake.removeContainer).not.toHaveBeenCalled();
   });
 });

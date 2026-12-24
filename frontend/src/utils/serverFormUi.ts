@@ -1,8 +1,36 @@
-import type { ServerConfig, ServerFormData } from '../types';
+import type { ServerConfig, ServerFormData, ServerSandboxConfig } from '../types';
 import { isValidServerName } from './serverName';
 import { parseOAuthRelayForm } from './oauthRelayForm';
 
 export type ServerType = 'stdio' | 'sse' | 'streamable-http' | 'openapi' | 'graphql';
+
+export type SandboxModeSelectValue = '' | 'true' | 'general' | 'false';
+
+export const sandboxModeToSelectValue = (
+  sandbox: ServerConfig['sandbox'],
+): SandboxModeSelectValue => {
+  if (sandbox === undefined) return '';
+  if (sandbox === false) return 'false';
+  if (typeof sandbox === 'object' && sandbox !== null && sandbox.profile === 'general') {
+    return 'general';
+  }
+  return 'true';
+};
+
+export const sandboxSelectValueToConfig = (
+  nextValue: SandboxModeSelectValue,
+  previous: ServerConfig['sandbox'],
+): ServerConfig['sandbox'] => {
+  if (nextValue === '') return undefined;
+  if (nextValue === 'false') return false;
+  const overrides: ServerSandboxConfig =
+    typeof previous === 'object' && previous !== null ? { ...previous } : {};
+  if (nextValue === 'general') {
+    return { ...overrides, profile: 'general' };
+  }
+  delete overrides.profile;
+  return Object.keys(overrides).length > 0 ? overrides : true;
+};
 
 export type ServerFormTab = 'connection' | 'auth' | 'access' | 'runtime';
 
