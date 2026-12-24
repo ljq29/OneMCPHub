@@ -178,7 +178,7 @@ import {
   shouldRunInSandbox,
 } from './sandbox/sandboxConfig.js';
 import { AgentStdioTransport } from './sandbox/agentStdioTransport.js';
-import { startSharedAgentTransport } from './sandbox/sharedPool.js';
+import { startSharedAgentTransport, waitForSharedPoolAvailable } from './sandbox/sharedPool.js';
 import {
   cleanupOrphanSandboxes,
   ensureSandbox,
@@ -2479,7 +2479,14 @@ export const createTransportFromConfig = async (
       );
     }
 
-    const runtimeDecision = resolveSandboxDecision(conf);
+    let runtimeDecision = resolveSandboxDecision(conf);
+    // At Hub boot (or after a full pool restart) the in-memory pool registry is
+    // momentarily empty until the next 10s heartbeat arrives. Allow one heartbeat
+    // cycle before falling back to local for pool-offline.
+    if (!runtimeDecision.enabled && runtimeDecision.reason === 'pool-offline') {
+      await waitForSharedPoolAvailable(12_000);
+      runtimeDecision = resolveSandboxDecision(conf);
+    }
     if (!runtimeDecision.enabled && runtimeDecision.reason === 'pool-offline-strict') {
       throw new Error(
         `Shared pool is offline and fallback to local is disabled for server "${name}"`,

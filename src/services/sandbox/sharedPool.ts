@@ -323,6 +323,17 @@ export const collectSharedPoolProcessRss = async (): Promise<Record<string, numb
   return byServer;
 };
 
+export const waitForSharedPoolAvailable = async (timeoutMs = 12_000): Promise<boolean> => {
+  const registry = getPoolRegistry();
+  if (registry.isAvailable()) return true;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 300));
+    if (registry.isAvailable()) return true;
+  }
+  return registry.isAvailable();
+};
+
 export const resetSharedPoolForTest = (): void => {
   registrySingleton = null;
   rssCache = null;

@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PoolRegistry, poolHeartbeatHandler, startSharedAgentTransport, resetSharedPoolForTest } from '../../src/services/sandbox/sharedPool.js';
+import { PoolRegistry, poolHeartbeatHandler, startSharedAgentTransport, resetSharedPoolForTest, waitForSharedPoolAvailable, getPoolRegistry } from '../../src/services/sandbox/sharedPool.js';
 import { registerPoolAvailabilityProvider } from '../../src/services/sandbox/sandboxConfig.js';
 
 const { createAgent } = createRequire(path.join(process.cwd(), 'package.json'))(path.join(process.cwd(), 'agent/agent.cjs')) as {
@@ -69,9 +69,29 @@ describe('PoolRegistry and self-discovery heartbeat', () => {
       socket: { remoteAddress: '::ffff:10.0.0.9' },
     } as any, resOk);
     expect(resOk.statusCode).toBe(200);
-    const { getPoolRegistry } = require('../../src/services/sandbox/sharedPool.js');
     expect(getPoolRegistry().list()[0].baseUrl).toBe('http://10.0.0.9:8000');
     expect(getPoolRegistry().isAvailable()).toBe(true);
+  });
+
+  it('waitForSharedPoolAvailable waits for a late heartbeat within timeout', async () => {
+    process.env.MCP_GENERAL_SANDBOX = 'true';
+    process.env.MCP_SHARED_POOL_TOKEN = 'pool-tok';
+    resetSharedPoolForTest();
+    expect(getPoolRegistry().isAvailable()).toBe(false);
+    const timer = setTimeout(() => {
+      getPoolRegistry().register({ runnerId: 'late', baseUrl: 'http://127.0.0.1:18099', healthy: true, draining: false, activeProcesses: 0, activePersonalProcesses: 0, capacityTotal: 10, listenPort: 18099 });
+    }, 350);
+    const ok = await waitForSharedPoolAvailable(2000);
+    clearTimeout(timer);
+    expect(ok).toBe(true);
+  });
+
+  it('waitForSharedPoolAvailable returns false after bounded timeout when no pool registers', async () => {
+    resetSharedPoolForTest();
+    const t0 = Date.now();
+    const ok = await waitForSharedPoolAvailable(600);
+    expect(ok).toBe(false);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(550);
   });
 
   it('retries on 503 no_capacity and lands on next healthy pool (max 3 attempts)', async () => {
@@ -85,7 +105,6 @@ describe('PoolRegistry and self-discovery heartbeat', () => {
     const addr2 = await a2.start();
 
     try {
-      const { getPoolRegistry } = require('../../src/services/sandbox/sharedPool.js');
       const reg = getPoolRegistry();
       // Register pool 1 with activeProcesses=0 in Hub's view (stale count) so it gets tried first and returns 503
       reg.register({ runnerId: 'p1', baseUrl: `http://127.0.0.1:${addr1.port}`, healthy: true, draining: false, activeProcesses: 0, activePersonalProcesses: 0, capacityTotal: 10, listenPort: addr1.port });
