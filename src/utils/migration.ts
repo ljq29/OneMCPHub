@@ -373,6 +373,7 @@ export async function migrateToDatabase(seedServersAndGroups = true): Promise<bo
         activityLog: settings.systemConfig.activityLog || {},
         fileStaging: settings.systemConfig.fileStaging,
         adminMcp: settings.systemConfig.adminMcp,
+        stdioRuntime: settings.systemConfig.stdioRuntime,
       };
       await systemConfigRepo.update(systemConfig);
       logger.log('  - System configuration updated');

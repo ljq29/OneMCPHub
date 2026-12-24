@@ -41,6 +41,7 @@ export class SystemConfigDaoDbImpl implements SystemConfigDao {
       audit: config.audit as any,
       fileStaging: config.fileStaging as any,
       adminMcp: config.adminMcp as any,
+      stdioRuntime: config.stdioRuntime as any,
     };
   }
 
@@ -66,6 +67,7 @@ export class SystemConfigDaoDbImpl implements SystemConfigDao {
       audit: updated.audit as any,
       fileStaging: updated.fileStaging as any,
       adminMcp: updated.adminMcp as any,
+      stdioRuntime: updated.stdioRuntime as any,
     };
   }
 
@@ -90,6 +92,7 @@ export class SystemConfigDaoDbImpl implements SystemConfigDao {
       audit: config.audit as any,
       fileStaging: config.fileStaging as any,
       adminMcp: config.adminMcp as any,
+      stdioRuntime: config.stdioRuntime as any,
     };
   }
 

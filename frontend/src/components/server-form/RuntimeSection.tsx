@@ -51,7 +51,7 @@ export const RuntimeSection: React.FC<RuntimeSectionProps> = ({
   onFieldMutated,
 }) => {
   const { t } = useTranslation();
-  const { fileStagingConfig } = useRuntimeSettings();
+  const { fileStagingConfig, stdioRuntimeConfig, generalSandboxConfigured } = useRuntimeSettings();
   const { showToast } = useToast();
   const [savedStaging, setSavedStaging] = useState<ServerConfig['staging']>(initialStaging);
   const [isSavingStaging, setIsSavingStaging] = useState(false);
@@ -125,6 +125,41 @@ export const RuntimeSection: React.FC<RuntimeSectionProps> = ({
       setIsSavingStaging(false);
     }
   };
+
+  const currentSandboxSelect = sandboxModeToSelectValue(formData.sandbox);
+  const modeLabelFor = (mode: string): string => {
+    if (mode === 'sandbox') return t('server.sandboxModeEnabled', '隔离沙箱');
+    if (mode === 'general') return t('server.sandboxModeGeneral', '通用沙箱');
+    if (mode === 'shared') return t('server.sandboxModeShared', '共用容器');
+    return t('server.sandboxModeLocal', '本机容器');
+  };
+  const effectiveGlobalMode =
+    stdioRuntimeConfig.defaultMode || (generalSandboxConfigured ? 'shared' : 'local');
+  const allowedModes = generalSandboxConfigured
+    ? ['sandbox', 'general', 'shared']
+    : ['sandbox', 'general', 'local'];
+  const sandboxOptions = [
+    {
+      value: '',
+      label: t('server.sandboxModeFollowWithValue', {
+        defaultValue: '跟随全局默认（当前：{{mode}}）',
+        mode: modeLabelFor(effectiveGlobalMode),
+      }),
+    },
+    ...allowedModes.map((m) => ({ value: m, label: modeLabelFor(m) })),
+  ];
+  if (
+    currentSandboxSelect !== '' &&
+    !sandboxOptions.some((opt) => opt.value === currentSandboxSelect)
+  ) {
+    sandboxOptions.push({
+      value: currentSandboxSelect,
+      label: t('server.sandboxModeLegacyCurrent', {
+        defaultValue: '{{mode}}（当前设置）',
+        mode: modeLabelFor(currentSandboxSelect),
+      }),
+    });
+  }
 
   return (
     <div className="space-y-4">
@@ -465,7 +500,7 @@ export const RuntimeSection: React.FC<RuntimeSectionProps> = ({
           title={t('server.sandboxTitle', 'Container Runtime')}
           description={t(
             'server.sandboxDescription',
-            'Run this stdio server in DinD containers. General containers share a Docker network and have a writable filesystem; isolated sandboxes enforce strict per-server limits. Requires the hub sandbox runtime (MCP_SANDBOX_ENABLED=true). Personal credentials, file staging, owner grants, proxy and (for general) per-session clients fall back to Hub local.',
+            'Run stdio servers via the unified container agent (isolated sandbox, general sandbox or shared pool). Personal credential templates run with per-user Linux UIDs inside the single container. File staging, proxychains and owner-grant servers fall back to local container execution.',
           )}
         >
           <div className="space-y-3">
@@ -487,19 +522,11 @@ export const RuntimeSection: React.FC<RuntimeSectionProps> = ({
                     ),
                   }));
                 }}
-                options={[
-                  {
-                    value: '',
-                    label: t('server.sandboxModeDefault', 'Follow global default'),
-                  },
-                  { value: 'true', label: t('server.sandboxModeEnabled', 'Isolated sandbox') },
-                  { value: 'general', label: t('server.sandboxModeGeneral', 'General container') },
-                  { value: 'false', label: t('server.sandboxModeDisabled', 'Hub local') },
-                ]}
+                options={sandboxOptions}
               />
             </div>
 
-            {formData.sandbox !== undefined && formData.sandbox !== false && (
+            {(currentSandboxSelect === 'sandbox' || currentSandboxSelect === 'general') && (
               <div className="pl-0 grid grid-cols-1 md:grid-cols-3 gap-3.5">
                 <div className="md:col-span-3">
                   <FieldLabel htmlFor="sandboxImage">

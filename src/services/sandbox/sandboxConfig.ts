@@ -1,21 +1,23 @@
 import { createHash, createHmac } from 'node:crypto';
 import { JWT_SECRET } from '../../config/jwt.js';
-import type { SandboxProfile, ServerConfig, ServerRuntimeMode } from '../../types/index.js';
+import type {
+  SandboxProfile,
+  ServerConfig,
+  ServerRuntimeMode,
+  StdioRuntimeMode,
+} from '../../types/index.js';
 import { usesStdioTransport } from '../../utils/serverConfigValidation.js';
 import { hasCredentialTemplate } from '../../utils/credentialTemplate.js';
 import { hasStagedTools } from '../fileStaging/adapter.js';
+import { getCachedSystemConfig } from '../../utils/systemConfigCache.js';
 
 export const SANDBOX_CONTAINER_PORT = 8000;
 
-// Default registry/index mirrors for packages installed at runtime inside a
-// sandbox. Server-specific env overrides these.
 export const SANDBOX_DEFAULT_ENV: Record<string, string> = {
   npm_config_registry: 'https://registry.npmmirror.com',
   UV_DEFAULT_INDEX: 'https://pypi.tuna.tsinghua.edu.cn/simple',
   PIP_INDEX_URL: 'https://pypi.tuna.tsinghua.edu.cn/simple',
   PLAYWRIGHT_DOWNLOAD_HOST: 'https://npmmirror.com/mirrors/playwright',
-  // The sandbox container itself already drops all capabilities and enables
-  // no-new-privileges; Chromium's user-namespace sandbox cannot start there.
   PLAYWRIGHT_MCP_SANDBOX: 'false',
 };
 
@@ -38,6 +40,9 @@ export interface SandboxSettings {
   defaultEnabled: boolean;
   startTimeoutMs: number;
   maxMemoryMb: number;
+  defaultMode?: StdioRuntimeMode;
+  fallbackToLocalOnPoolOffline?: boolean;
+  useMcpProxyFallback?: boolean;
 }
 
 const readBoolean = (name: string, fallback: boolean): boolean => {
@@ -64,48 +69,87 @@ const readPositiveFloat = (name: string, fallback: number, min = 0.1, max = 64):
   return value;
 };
 
+const legacyDefaultMode = (): StdioRuntimeMode => {
+  const raw = process.env.MCP_SANDBOX_DEFAULT?.trim().toLowerCase();
+  if (raw) return ['1', 'true', 'yes', 'on'].includes(raw) ? 'sandbox' : 'local';
+  return 'shared';
+};
+
 export const resolveSandboxSettings = (): SandboxSettings => {
   const host = (process.env.MCP_SANDBOX_HOST?.trim() || 'mcphub-dind')
     .replace(/^https?:\/\//i, '')
     .replace(/\/+$/, '');
+  const sr = getCachedSystemConfig()?.stdioRuntime;
   return {
-    enabled: readBoolean('MCP_SANDBOX_ENABLED', false),
+    enabled: sr?.enabled ?? readBoolean('MCP_SANDBOX_ENABLED', false),
     dockerHost:
       process.env.MCP_SANDBOX_DOCKER_HOST?.trim() || 'unix:///var/run/mcphub-dind/docker.sock',
     image:
-      process.env.MCP_SANDBOX_IMAGE?.trim() || 'ghcr.io/ljq29/onemcphub-sandbox:latest',
+      sr?.defaultImage?.trim() ||
+      process.env.MCP_SANDBOX_IMAGE?.trim() ||
+      'ghcr.io/ljq29/onemcphub-sandbox:latest',
     host,
-    defaultMemoryMb: readPositiveInt('MCP_SANDBOX_DEFAULT_MEMORY_MB', 512, 32, 65536),
-    defaultCpus: readPositiveFloat('MCP_SANDBOX_DEFAULT_CPUS', 1, 0.1, 64),
-    pidsLimit: readPositiveInt('MCP_SANDBOX_PIDS_LIMIT', 256, 16, 65536),
+    defaultMemoryMb: sr?.defaultMemoryMb ?? readPositiveInt('MCP_SANDBOX_DEFAULT_MEMORY_MB', 512, 32, 65536),
+    defaultCpus: sr?.defaultCpus ?? readPositiveFloat('MCP_SANDBOX_DEFAULT_CPUS', 1, 0.1, 64),
+    pidsLimit: sr?.pidsLimit ?? readPositiveInt('MCP_SANDBOX_PIDS_LIMIT', 256, 16, 65536),
     defaultEnabled: readBoolean('MCP_SANDBOX_DEFAULT', false),
-    startTimeoutMs: readPositiveInt('MCP_SANDBOX_START_TIMEOUT_MS', 60_000, 1000, 600_000),
-    maxMemoryMb: readPositiveInt('MCP_SANDBOX_MAX_MEMORY_MB', 0, 0, 1_048_576),
+    startTimeoutMs:
+      sr?.startTimeoutMs ?? readPositiveInt('MCP_SANDBOX_START_TIMEOUT_MS', 60_000, 1000, 600_000),
+    maxMemoryMb: sr?.maxMemoryMb ?? readPositiveInt('MCP_SANDBOX_MAX_MEMORY_MB', 0, 0, 1_048_576),
+    defaultMode: sr?.defaultMode ?? legacyDefaultMode(),
+    fallbackToLocalOnPoolOffline: sr?.fallbackToLocalOnPoolOffline ?? true,
+    useMcpProxyFallback:
+      process.env.MCP_SANDBOX_USE_MCP_PROXY?.trim().toLowerCase() === 'true',
   };
 };
 
 export const isSandboxRuntimeEnabled = (settings = resolveSandboxSettings()): boolean =>
   settings.enabled;
 
+export const isGeneralSandboxConfigured = (): boolean => {
+  const raw = process.env.MCP_GENERAL_SANDBOX?.trim().toLowerCase() || '';
+  return Boolean(raw) && !['false', '0', 'no', 'off'].includes(raw);
+};
+
+export const getSharedPoolToken = (): string =>
+  (process.env.MCP_SHARED_POOL_TOKEN || process.env.GENERAL_SANDBOX_TOKEN || '').trim();
+
+let poolAvailabilityProvider: (() => boolean) | null = null;
+export const registerPoolAvailabilityProvider = (provider: (() => boolean) | null): void => {
+  poolAvailabilityProvider = provider;
+};
+
+export type ContainerRuntimeMode = SandboxProfile;
+export type SandboxFallbackReason =
+  | 'runtime-disabled'
+  | 'not-stdio'
+  | 'staging'
+  | 'proxy'
+  | 'owner-grant'
+  | 'pool-unconfigured'
+  | 'pool-offline'
+  | 'pool-offline-strict';
+
 export type SandboxDecision =
-  | { enabled: true; profile: SandboxProfile }
+  | {
+      enabled: true;
+      profile: ContainerRuntimeMode;
+      mode: ContainerRuntimeMode;
+      useAgent: boolean;
+    }
   | {
       enabled: false;
+      mode: StdioRuntimeMode;
       reason:
-        | 'runtime-disabled'
-        | 'config-disabled'
-        | 'not-stdio'
-        | 'credential-template'
-        | 'staging'
-        | 'owner-grant'
-        | 'proxy'
-        | 'per-session-client';
+        | SandboxFallbackReason
+        | 'config-disabled';
+      fallback?: string;
     };
 
-export const resolveSandboxProfileOption = (config: ServerConfig): SandboxProfile => {
+export const resolveSandboxProfileOption = (config: ServerConfig): StdioRuntimeMode => {
   const option = config.sandbox;
-  if (typeof option === 'object' && option !== null && option.profile === 'general') {
-    return 'general';
+  if (typeof option === 'object' && option !== null && option.profile) {
+    return option.profile;
   }
   return 'sandbox';
 };
@@ -114,23 +158,58 @@ export const resolveSandboxDecision = (
   config: ServerConfig,
   settings: SandboxSettings = resolveSandboxSettings(),
 ): SandboxDecision => {
-  if (!settings.enabled) return { enabled: false, reason: 'runtime-disabled' };
   const option = config.sandbox;
-  const profile = resolveSandboxProfileOption(config);
-  let wanted: boolean;
-  if (option === false) wanted = false;
-  else if (option === true || (typeof option === 'object' && option !== null)) wanted = true;
-  else wanted = settings.defaultEnabled;
-  if (!wanted) return { enabled: false, reason: 'config-disabled' };
-  if (!usesStdioTransport(config) || !config.command) return { enabled: false, reason: 'not-stdio' };
-  if (hasCredentialTemplate(config)) return { enabled: false, reason: 'credential-template' };
-  if (config.staging || hasStagedTools(config)) return { enabled: false, reason: 'staging' };
-  if (config.requiresStdioOwnerGrant === true) return { enabled: false, reason: 'owner-grant' };
-  if (config.proxy) return { enabled: false, reason: 'proxy' };
-  if (profile === 'general' && config.perSessionClient === true) {
-    return { enabled: false, reason: 'per-session-client' };
+  let requested: StdioRuntimeMode;
+  if (option === false) requested = 'local';
+  else if (option === true || (typeof option === 'object' && option !== null)) {
+    requested = resolveSandboxProfileOption(config);
+  } else {
+    requested = settings.defaultMode ?? 'shared';
   }
-  return { enabled: true, profile };
+
+  if (requested === 'local') {
+    return { enabled: false, mode: 'local', reason: 'config-disabled' };
+  }
+
+  const fallbackLocal = (reason: SandboxFallbackReason): SandboxDecision => ({
+    enabled: false,
+    mode: 'local',
+    reason,
+    fallback: reason,
+  });
+
+  if (!settings.enabled) return fallbackLocal('runtime-disabled');
+  if (!usesStdioTransport(config) || !config.command) {
+    return { enabled: false, mode: 'local', reason: 'not-stdio' };
+  }
+  if (config.staging || hasStagedTools(config)) return fallbackLocal('staging');
+  if (config.proxy) return fallbackLocal('proxy');
+  if (config.requiresStdioOwnerGrant === true) return fallbackLocal('owner-grant');
+
+  if (requested === 'shared') {
+    if (!isGeneralSandboxConfigured()) {
+      return { enabled: false, mode: 'local', reason: 'pool-unconfigured', fallback: 'pool-unconfigured' };
+    }
+    const poolAvailable = poolAvailabilityProvider ? poolAvailabilityProvider() : false;
+    if (!poolAvailable) {
+      if (settings.fallbackToLocalOnPoolOffline !== false) {
+        return { enabled: false, mode: 'local', reason: 'pool-offline', fallback: 'pool-offline' };
+      }
+      return {
+        enabled: false,
+        mode: 'shared',
+        reason: 'pool-offline-strict',
+        fallback: 'pool-offline-strict',
+      };
+    }
+  }
+
+  const useAgent = !(
+    settings.useMcpProxyFallback &&
+    !hasCredentialTemplate(config) &&
+    requested !== 'shared'
+  );
+  return { enabled: true, profile: requested, mode: requested, useAgent };
 };
 
 export const shouldRunInSandbox = (
@@ -141,13 +220,13 @@ export const shouldRunInSandbox = (
 export const resolveEffectiveRuntimeMode = (
   config: ServerConfig,
   settings: SandboxSettings = resolveSandboxSettings(),
-): ServerRuntimeMode => {
-  const decision = resolveSandboxDecision(config, settings);
-  return decision.enabled ? decision.profile : 'local';
-};
+): ServerRuntimeMode => resolveSandboxDecision(config, settings).mode;
 
 export const sandboxAuthToken = (serverName: string): string =>
   createHmac('sha256', JWT_SECRET).update(`mcphub:sandbox-token:${serverName}`).digest('hex');
+
+export const sandboxAgentToken = (serverName: string): string =>
+  createHmac('sha256', JWT_SECRET).update(`mcphub:agent-token:${serverName}`).digest('hex');
 
 export const sandboxSlug = (serverName: string): string => {
   const ascii =
@@ -163,9 +242,13 @@ export const sandboxSlug = (serverName: string): string => {
 export const sandboxHomeVolumeName = (serverName: string): string =>
   `mcphub-sandbox-home-${sandboxSlug(serverName)}`;
 
+export const sandboxDataVolumeName = (serverName: string): string =>
+  `mcphub-sandbox-data-${sandboxSlug(serverName)}`;
+
 export interface SandboxContainerSpec {
   serverName: string;
-  profile: SandboxProfile;
+  profile: ContainerRuntimeMode;
+  useAgent: boolean;
   image: string;
   memoryMb: number;
   cpus: number;
@@ -174,10 +257,12 @@ export interface SandboxContainerSpec {
   containerName: string;
   networkName: string;
   volumeName: string;
+  dataVolumeName: string;
   configHash: string;
   createConfig: Record<string, unknown>;
   networkLabels: Record<string, string>;
   volumeLabels: Record<string, string>;
+  dataVolumeLabels: Record<string, string>;
 }
 
 export const buildSandboxSpec = (
@@ -188,53 +273,87 @@ export const buildSandboxSpec = (
 ): SandboxContainerSpec => {
   const override =
     typeof config.sandbox === 'object' && config.sandbox !== null ? config.sandbox : {};
-  const profile: SandboxProfile = override.profile === 'general' ? 'general' : 'sandbox';
+  const profile: ContainerRuntimeMode =
+    override.profile === 'general' || override.profile === 'shared' ? override.profile : 'sandbox';
+  const useAgent = !(
+    settings.useMcpProxyFallback &&
+    !hasCredentialTemplate(config) &&
+    profile !== 'shared'
+  );
   const image = override.image?.trim() || settings.image;
   const memoryMb = override.memoryMb ?? settings.defaultMemoryMb;
   const cpus = override.cpus ?? settings.defaultCpus;
-  const authToken = sandboxAuthToken(serverName);
-  const command = (config.command ?? '').trim();
-  const args = (config.args ?? []).map((arg) => String(arg));
-
-  const envEntries: Record<string, string> = { ...SANDBOX_DEFAULT_ENV };
-  for (const [key, value] of Object.entries(env)) {
-    if (typeof value === 'string' && key.trim().length > 0) envEntries[key] = value;
-  }
-
-  const proxyArgs = [
-    '--transport',
-    'streamablehttp',
-    '--host',
-    '0.0.0.0',
-    '--port',
-    String(SANDBOX_CONTAINER_PORT),
-    '--stateless',
-    '--pass-environment',
-    '--auth-bearer-token',
-    authToken,
-    '--allowed-host',
-    `${settings.host}:*`,
-    '--',
-    command,
-    ...args,
-  ];
 
   const slug = sandboxSlug(serverName);
   const containerName = profile === 'general' ? `mcphub-general-${slug}` : `mcphub-sandbox-${slug}`;
   const networkName = profile === 'general' ? GENERAL_NETWORK_NAME : `mcphub-sb-${slug}`;
   const volumeName = sandboxHomeVolumeName(serverName);
+  const dataVolumeName = sandboxDataVolumeName(serverName);
 
-  const hashInput = JSON.stringify({
-    profile,
-    image,
-    memoryMb,
-    cpus,
-    pidsLimit: settings.pidsLimit,
-    command,
-    args,
-    env: Object.fromEntries(Object.entries(envEntries).sort(([a], [b]) => a.localeCompare(b))),
-    authToken,
-  });
+  const baseEnvEntries: Record<string, string> = { ...SANDBOX_DEFAULT_ENV };
+  for (const [key, value] of Object.entries(env)) {
+    if (typeof value === 'string' && key.trim().length > 0) baseEnvEntries[key] = value;
+  }
+
+  let authToken = sandboxAuthToken(serverName);
+  let containerEnv: Record<string, string>;
+  let command: unknown;
+  const workingDir = '/home/mcp';
+  const user = useAgent ? '0:0' : '1000:1000';
+  const mounts: Array<Record<string, unknown>> = [
+    { Type: 'volume', Source: volumeName, Target: '/home/mcp' },
+  ];
+
+  if (useAgent) {
+    authToken = sandboxAgentToken(serverName);
+    containerEnv = {
+      ...SANDBOX_DEFAULT_ENV,
+      AGENT_PORT: String(SANDBOX_CONTAINER_PORT),
+      AGENT_TOKEN: authToken,
+      AGENT_MAX_PROCESSES: '50',
+      AGENT_DATA_DIR: '/data',
+      AGENT_HOME_DIR: '/home/mcp',
+    };
+    command = undefined;
+    mounts.push({ Type: 'volume', Source: dataVolumeName, Target: '/data' });
+  } else {
+    const commandBin = (config.command ?? '').trim();
+    const args = (config.args ?? []).map((arg) => String(arg));
+    containerEnv = baseEnvEntries;
+    command = [
+      '--transport',
+      'streamablehttp',
+      '--host',
+      '0.0.0.0',
+      '--port',
+      String(SANDBOX_CONTAINER_PORT),
+      '--stateless',
+      '--pass-environment',
+      '--auth-bearer-token',
+      authToken,
+      '--allowed-host',
+      `${settings.host}:*`,
+      '--',
+      commandBin,
+      ...args,
+    ];
+  }
+
+  const hashInput = useAgent
+    ? JSON.stringify({ runtime: 'agent-v1', profile, image, memoryMb, cpus, pidsLimit: settings.pidsLimit })
+    : JSON.stringify({
+        runtime: 'mcp-proxy-v1',
+        profile,
+        image,
+        memoryMb,
+        cpus,
+        pidsLimit: settings.pidsLimit,
+        command,
+        containerEnv: Object.fromEntries(
+          Object.entries(containerEnv).sort(([a], [b]) => a.localeCompare(b)),
+        ),
+        authToken,
+      });
   const configHash = createHash('sha256').update(hashInput).digest('hex').slice(0, 16);
 
   const managedLabels = {
@@ -242,6 +361,7 @@ export const buildSandboxSpec = (
     [SANDBOX_LABEL_SERVER]: serverName,
   };
   const volumeLabels = { ...managedLabels, [SANDBOX_LABEL_KIND]: 'home' };
+  const dataVolumeLabels = { ...managedLabels, [SANDBOX_LABEL_KIND]: 'data' };
   const networkLabels: Record<string, string> =
     profile === 'general'
       ? {
@@ -258,35 +378,43 @@ export const buildSandboxSpec = (
   };
 
   const memoryBytes = memoryMb * 1024 * 1024;
+  const hostConfig: Record<string, unknown> = {
+    Memory: memoryBytes,
+    MemorySwap: memoryBytes,
+    NanoCpus: Math.round(cpus * 1e9),
+    PidsLimit: settings.pidsLimit,
+    ShmSize: 256 * 1024 * 1024,
+    CapDrop: ['ALL'],
+    ...(useAgent ? { CapAdd: ['CHOWN', 'KILL', 'SETUID', 'SETGID'] } : {}),
+    SecurityOpt: ['no-new-privileges:true'],
+    ReadonlyRootfs: profile !== 'general' && profile !== 'shared',
+    ...(profile !== 'general' && profile !== 'shared'
+      ? { Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=256m' } }
+      : {}),
+    NetworkMode: networkName,
+    PortBindings: { [`${SANDBOX_CONTAINER_PORT}/tcp`]: [{ HostPort: '' }] },
+    Mounts: mounts,
+    AutoRemove: false,
+  };
 
   const createConfig = {
     Image: image,
-    Cmd: proxyArgs,
-    Env: Object.entries(envEntries).map(([key, value]) => `${key}=${value}`),
-    WorkingDir: '/home/mcp',
-    User: '1000:1000',
+    ...(command !== undefined ? { Cmd: command } : {}),
+    ...(useAgent
+      ? { Entrypoint: ['/usr/bin/tini', '--', 'node', '/opt/mcphub-agent/agent.cjs'] }
+      : {}),
+    Env: Object.entries(containerEnv).map(([key, value]) => `${key}=${value}`),
+    WorkingDir: workingDir,
+    User: user,
     ExposedPorts: { [`${SANDBOX_CONTAINER_PORT}/tcp`]: {} },
     Labels: containerLabels,
-    HostConfig: {
-      Memory: memoryBytes,
-      MemorySwap: memoryBytes,
-      NanoCpus: Math.round(cpus * 1e9),
-      PidsLimit: settings.pidsLimit,
-      ShmSize: 256 * 1024 * 1024,
-      CapDrop: ['ALL'],
-      SecurityOpt: ['no-new-privileges:true'],
-      ReadonlyRootfs: profile !== 'general',
-      ...(profile !== 'general' ? { Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=256m' } } : {}),
-      NetworkMode: networkName,
-      PortBindings: { [`${SANDBOX_CONTAINER_PORT}/tcp`]: [{ HostPort: '' }] },
-      Mounts: [{ Type: 'volume', Source: volumeName, Target: '/home/mcp' }],
-      AutoRemove: false,
-    },
+    HostConfig: hostConfig,
   };
 
   return {
     serverName,
     profile,
+    useAgent,
     image,
     memoryMb,
     cpus,
@@ -295,9 +423,11 @@ export const buildSandboxSpec = (
     containerName,
     networkName,
     volumeName,
+    dataVolumeName,
     configHash,
     createConfig,
     networkLabels,
     volumeLabels,
+    dataVolumeLabels,
   };
 };

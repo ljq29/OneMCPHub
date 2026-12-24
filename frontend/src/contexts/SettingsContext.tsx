@@ -9,7 +9,7 @@ import React, {
   ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiResponse, BearerKey, BearerKeyWritePayload, FileStagingConfig } from '@/types';
+import { ApiResponse, BearerKey, BearerKeyWritePayload, FileStagingConfig, StdioRuntimeSettings } from '@/types';
 import type { FakeIpException } from '../../../src/types/network.js';
 import type { ToolPolicyRule } from '../../../src/types/toolPolicy.js';
 import { normalizeOidcLogoutRedirectUrl } from '../../../src/utils/oidcLogoutRedirect.js';
@@ -26,6 +26,7 @@ import {
   type OAuthServerConfig,
   type RoutingConfig,
   type RuntimeSettingsContextValue,
+  type StdioRuntimeConfig,
   type SettingsActionsContextValue,
   type SettingsContextValue,
   type SettingsSectionKey,
@@ -297,6 +298,18 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
     cleanupIntervalMinutes: 15,
   });
 
+  const [stdioRuntimeConfig, setStdioRuntimeConfig] = useState<StdioRuntimeConfig>({
+    enabled: true,
+    defaultMode: 'shared',
+    fallbackToLocalOnPoolOffline: true,
+    defaultMemoryMb: 512,
+    defaultCpus: 1,
+    pidsLimit: 256,
+    startTimeoutMs: 60000,
+    maxMemoryMb: 0,
+  });
+  const [generalSandboxConfigured, setGeneralSandboxConfigured] = useState(false);
+
   const [oauthServerConfig, setOAuthServerConfig] = useState<OAuthServerConfig>(
     getDefaultOAuthServerConfig(),
   );
@@ -456,6 +469,12 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
             ? compression.excludedServers.filter((name: unknown) => typeof name === 'string')
             : [],
         });
+      }
+      if (data.success && data.data?.systemConfig?.stdioRuntime) {
+        setStdioRuntimeConfig(data.data.systemConfig.stdioRuntime as StdioRuntimeSettings);
+      }
+      if (data.success && data.data) {
+        setGeneralSandboxConfigured(Boolean(data.data.generalSandboxConfigured));
       }
       if (data.success && data.data?.systemConfig?.fileStaging) {
         const fileStaging = data.data.systemConfig.fileStaging;
@@ -765,6 +784,18 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
     [runSystemConfigUpdate],
   );
 
+  const updateStdioRuntimeConfigBatch = useCallback(
+    async (updates: Partial<StdioRuntimeConfig>) =>
+      runSystemConfigUpdate(
+        'stdioRuntime',
+        { stdioRuntime: updates },
+        () => setStdioRuntimeConfig((prev) => ({ ...prev, ...updates })),
+        'errors.failedToUpdateSettings',
+        'Failed to update stdio runtime config',
+      ),
+    [runSystemConfigUpdate],
+  );
+
   const updateOAuthServerConfig = useCallback(
     async (key: keyof OAuthServerConfig, value: unknown) =>
       runSystemConfigUpdate(
@@ -1057,6 +1088,8 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
       smartRoutingConfig,
       toolResultCompressionConfig,
       fileStagingConfig,
+      stdioRuntimeConfig,
+      generalSandboxConfigured,
       oauthServerConfig,
       allowRegistration,
       betterAuthConfig,
@@ -1081,6 +1114,8 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
       smartRoutingConfig,
       toolResultCompressionConfig,
       fileStagingConfig,
+      stdioRuntimeConfig,
+      generalSandboxConfigured,
       oauthServerConfig,
       allowRegistration,
       betterAuthConfig,
@@ -1123,6 +1158,7 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
       updateToolResultCompressionConfig,
       updateToolResultCompressionConfigBatch,
       updateFileStagingConfigBatch,
+      updateStdioRuntimeConfigBatch,
       updateOAuthServerConfig,
       updateOAuthServerConfigBatch,
       updateAllowRegistration,
@@ -1161,6 +1197,7 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
       updateToolResultCompressionConfig,
       updateToolResultCompressionConfigBatch,
       updateFileStagingConfigBatch,
+      updateStdioRuntimeConfigBatch,
       updateOAuthServerConfig,
       updateOAuthServerConfigBatch,
       updateAllowRegistration,

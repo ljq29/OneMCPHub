@@ -390,6 +390,7 @@ export interface SystemConfig {
   };
   fileStaging?: FileStagingSettings;
   adminMcp?: AdminMcpSettings;
+  stdioRuntime?: StdioRuntimeSettings;
 }
 
 /**
@@ -712,11 +713,24 @@ export interface PendingPersonalOAuthContinuation {
 
 export type ServerValueKeys = Partial<Record<'env' | 'headers', string[]>>;
 
-export type SandboxProfile = 'sandbox' | 'general';
-export type ServerRuntimeMode = SandboxProfile | 'local';
+export type SandboxProfile = 'sandbox' | 'general' | 'shared';
+export type StdioRuntimeMode = SandboxProfile | 'local';
+export type ServerRuntimeMode = StdioRuntimeMode;
+
+export interface StdioRuntimeSettings {
+  enabled?: boolean;
+  defaultMode?: StdioRuntimeMode;
+  fallbackToLocalOnPoolOffline?: boolean;
+  defaultImage?: string;
+  defaultMemoryMb?: number;
+  defaultCpus?: number;
+  pidsLimit?: number;
+  startTimeoutMs?: number;
+  maxMemoryMb?: number;
+}
 
 export interface ServerSandboxConfig {
-  profile?: SandboxProfile; // Container profile: isolated sandbox (default) or general container
+  profile?: StdioRuntimeMode; // sandbox | general | shared | local
   image?: string; // Override the sandbox container image
   memoryMb?: number; // Container memory limit in MiB
   cpus?: number; // Container CPU limit in cores (e.g. 0.5, 1, 2)
@@ -934,8 +948,9 @@ export interface ServerInfo {
   name: string; // Unique name of the server
   protocolVersion?: string; // Negotiated MCP protocol version for the current connection
   requestScoped?: boolean; // Upstream connections exist only during authorized requests
-  sandboxed?: boolean; // Runtime/configured execution environment: any DinD container vs Hub local
-  runtimeMode?: ServerRuntimeMode; // Effective execution target: isolated sandbox, general container, or Hub local
+  sandboxed?: boolean; // Runtime/configured execution environment: any DinD/pool container vs Hub local
+  runtimeMode?: ServerRuntimeMode; // Effective execution target: sandbox, general, shared pool, or local
+  runtimeFallback?: string; // Non-fatal reason why effective runtimeMode fell back to another mode
   // Principal whose per-user runtime this is (#1056); set only on personal
   // runtimes, never persisted, and used to give staged stdio children the
   // matching per-principal cwd on reconnect.

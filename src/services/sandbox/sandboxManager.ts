@@ -1,11 +1,13 @@
 import net from 'node:net';
 import { logger } from '../../utils/logger.js';
+import { getCachedSystemConfig } from '../../utils/systemConfigCache.js';
 import { withServerLogContext } from '../../utils/serverLogContext.js';
 import type { SandboxProfile, ServerConfig } from '../../types/index.js';
 import {
   buildSandboxSpec,
   resolveSandboxDecision,
   resolveSandboxSettings,
+  sandboxDataVolumeName,
   sandboxHomeVolumeName,
   SANDBOX_CONTAINER_PORT,
   SANDBOX_LABEL_KIND,
@@ -22,10 +24,12 @@ import {
 
 export interface SandboxHandle {
   url: string;
+  baseUrl: string;
   token: string;
   containerId: string;
   containerName: string;
   profile: SandboxProfile;
+  useAgent: boolean;
 }
 
 export interface SandboxResourceStat {
@@ -234,6 +238,14 @@ export class SandboxService {
     await this.client.createVolume(volumeName, labels);
   }
 
+  private async ensureDataVolume(
+    spec: ReturnType<typeof buildSandboxSpec>,
+  ): Promise<void> {
+    if (!spec.useAgent) return;
+    if (await this.client.inspectVolume(spec.dataVolumeName)) return;
+    await this.client.createVolume(spec.dataVolumeName, spec.dataVolumeLabels);
+  }
+
   private async ensureNetwork(
     networkName: string,
     labels: Record<string, string>,
@@ -291,11 +303,25 @@ export class SandboxService {
     config: ServerConfig,
     env: Record<string, string> = {},
   ): Promise<SandboxHandle> {
-    const decision = resolveSandboxDecision(config, this.settings);
+    const sr = getCachedSystemConfig()?.stdioRuntime;
+    const liveSettings: SandboxSettings = {
+      ...this.settings,
+      ...(sr?.enabled !== undefined ? { enabled: sr.enabled } : {}),
+      ...(sr?.defaultMemoryMb !== undefined ? { defaultMemoryMb: sr.defaultMemoryMb } : {}),
+      ...(sr?.defaultCpus !== undefined ? { defaultCpus: sr.defaultCpus } : {}),
+      ...(sr?.pidsLimit !== undefined ? { pidsLimit: sr.pidsLimit } : {}),
+      ...(sr?.startTimeoutMs !== undefined ? { startTimeoutMs: sr.startTimeoutMs } : {}),
+      ...(sr?.defaultMode !== undefined ? { defaultMode: sr.defaultMode } : {}),
+      ...(sr?.fallbackToLocalOnPoolOffline !== undefined
+        ? { fallbackToLocalOnPoolOffline: sr.fallbackToLocalOnPoolOffline }
+        : {}),
+      ...(sr?.defaultImage ? { image: sr.defaultImage } : {}),
+    };
+    const decision = resolveSandboxDecision(config, liveSettings);
     if (!decision.enabled) {
       throw new Error(`Server "${name}" is not eligible for sandbox execution: ${decision.reason}`);
     }
-    const spec = buildSandboxSpec(name, config, this.settings, env);
+    const spec = buildSandboxSpec(name, config, liveSettings, env);
 
     return this.withLock(name, async () => {
       const existing = await this.findContainersForServer(name);
@@ -307,14 +333,17 @@ export class SandboxService {
           const inspected = await this.client.inspectContainer(container.Id);
           const port = extractAssignedPort(inspected);
           if (port) {
-            this.attachLogFollower(name, container.Id);
+            if (!spec.useAgent) this.attachLogFollower(name, container.Id);
             this.acquireLease(container.Id, name);
+            const baseUrl = `http://${this.settings.host}:${port}`;
             return {
-              url: `http://${this.settings.host}:${port}/mcp`,
+              url: spec.useAgent ? baseUrl : `${baseUrl}/mcp`,
+              baseUrl,
               token: spec.authToken,
               containerId: container.Id,
               containerName: spec.containerName,
               profile: spec.profile,
+              useAgent: spec.useAgent,
             };
           }
         }
@@ -327,6 +356,7 @@ export class SandboxService {
 
       await this.ensureImage(spec.image);
       await this.ensureHomeVolume(spec.volumeName, spec.volumeLabels);
+      await this.ensureDataVolume(spec);
       await this.ensureNetwork(spec.networkName, spec.networkLabels);
 
       let containerId: string | undefined;
@@ -357,18 +387,21 @@ export class SandboxService {
         const inspected = await this.client.inspectContainer(containerId);
         const port = extractAssignedPort(inspected);
         if (!port) throw new Error('Sandbox container did not expose an MCP port');
-        await this.waitForReady(this.settings.host, port, this.settings.startTimeoutMs);
-        this.attachLogFollower(name, containerId);
+        await this.waitForReady(this.settings.host, port, liveSettings.startTimeoutMs);
         logger.log(
           `Sandbox container ready for ${name}: ${spec.containerName} on ${this.settings.host}:${port}`,
         );
         this.acquireLease(containerId, name);
+        const baseUrl = `http://${this.settings.host}:${port}`;
+        if (!spec.useAgent) this.attachLogFollower(name, containerId);
         return {
-          url: `http://${this.settings.host}:${port}/mcp`,
+          url: spec.useAgent ? baseUrl : `${baseUrl}/mcp`,
+          baseUrl,
           token: spec.authToken,
           containerId,
           containerName: spec.containerName,
           profile: spec.profile,
+          useAgent: spec.useAgent,
         };
       } catch (error) {
         throw await this.cleanupAfterFailedStart(
@@ -443,6 +476,7 @@ export class SandboxService {
           await this.client.removeVolume(sandboxHomeVolumeName(name)).catch((error) => {
             logger.warn('Failed to remove sandbox home volume', { serverName: name, error });
           });
+          await this.client.removeVolume(sandboxDataVolumeName(name)).catch(() => undefined);
         }
       } catch (error) {
         logger.warn('Failed to remove sandbox for server', { serverName: name, error });

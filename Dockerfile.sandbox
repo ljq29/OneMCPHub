@@ -52,15 +52,20 @@ RUN set -eux; \
     rm -rf /tmp/chrome.zip /tmp/chrome-extract; \
     /opt/google/chrome/chrome --version
 
+COPY agent/agent.cjs /opt/mcphub-agent/agent.cjs
+
 RUN useradd --create-home --uid 1000 --shell /bin/bash mcp \
- && mkdir -p /home/mcp/.npm /home/mcp/.cache/uv /home/mcp/.cache/ms-playwright \
+ && mkdir -p /home/mcp/.npm /home/mcp/.cache/uv /home/mcp/.cache/ms-playwright /data/users /data/shared/ms-playwright \
+ && chmod 1777 /data/shared/ms-playwright \
  && chown -R 1000:1000 /home/mcp
 
 ENV HOME=/home/mcp \
+    AGENT_HOME_DIR=/home/mcp \
+    AGENT_DATA_DIR=/data \
     NPM_CONFIG_CACHE=/home/mcp/.npm \
     UV_CACHE_DIR=/home/mcp/.cache/uv \
     PLAYWRIGHT_BROWSERS_PATH=/home/mcp/.cache/ms-playwright
 
 WORKDIR /home/mcp
-USER mcp
-ENTRYPOINT ["/usr/bin/tini", "--", "mcp-proxy"]
+USER root
+ENTRYPOINT ["/usr/bin/tini", "--", "node", "/opt/mcphub-agent/agent.cjs"]

@@ -15,6 +15,10 @@ const mockGetResourceStats = jest.fn();
 jest.mock('../../src/services/sandbox/sandboxConfig.js', () => ({
   resolveSandboxSettings: jest.fn(() => mockSandboxSettings),
 }));
+
+jest.mock('../../src/services/sandbox/sharedPool.js', () => ({
+  collectSharedPoolProcessRss: jest.fn(async () => ({})),
+}));
 jest.mock('../../src/services/sandbox/sandboxManager.js', () => ({
   getSandboxService: jest.fn(() => ({ getResourceStats: mockGetResourceStats })),
 }));

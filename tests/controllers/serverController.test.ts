@@ -689,6 +689,7 @@ describe('serverController - getAllSettings', () => {
     expect(res.json).toHaveBeenCalledWith({
       success: true,
       data: {
+        generalSandboxConfigured: false,
         mcpServers: {},
         systemConfig: {
           install: {

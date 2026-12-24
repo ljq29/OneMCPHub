@@ -235,18 +235,21 @@ const ServerCard = ({
   const isStdioServer =
     server.config?.type === 'stdio' ||
     (!server.config?.type && Boolean(server.config?.command));
-  const runtimeMode: 'sandbox' | 'general' | 'local' =
+  const runtimeMode: 'sandbox' | 'general' | 'shared' | 'local' =
     server.runtimeMode ??
     (server.sandboxed !== undefined
       ? server.sandboxed
         ? 'sandbox'
         : 'local'
-      : server.config?.sandbox !== undefined && server.config?.sandbox !== false
-        ? typeof server.config.sandbox === 'object' &&
-          server.config.sandbox.profile === 'general'
-          ? 'general'
+      : typeof server.config?.sandbox === 'object' && server.config.sandbox !== null
+        ? server.config.sandbox.profile === 'general' ||
+          server.config.sandbox.profile === 'shared' ||
+          server.config.sandbox.profile === 'local'
+          ? server.config.sandbox.profile
           : 'sandbox'
-        : 'local');
+        : server.config?.sandbox === true
+          ? 'sandbox'
+          : 'local');
   const serverStagingAdapter = server.config?.staging?.adapter;
   const serverHasStagingAdapter = Boolean(serverStagingAdapter);
   // Reinstall is only available for stdio servers using npx or uvx
@@ -771,46 +774,65 @@ const ServerCard = ({
                   </span>
                 )}
                 {isStdioServer &&
-                  (runtimeMode === 'sandbox' ? (
-                    <span
-                      className="hub-tag accent inline-flex items-center gap-1 flex-shrink-0"
-                      style={{ fontSize: 11 }}
-                      title={t(
-                        'server.sandboxTagTitle',
-                        'Runs in an isolated DinD sandbox container',
-                      )}
-                    >
-                      <Box size={11} aria-hidden="true" />
-                      {t('server.sandboxTag', 'Sandbox')}
-                    </span>
-                  ) : runtimeMode === 'general' ? (
-                    <span
-                      className="hub-tag inline-flex items-center gap-1 flex-shrink-0"
-                      style={{
-                        fontSize: 11,
-                        color: 'var(--hub-accent)',
-                        borderColor: 'var(--hub-accent)',
-                      }}
-                      title={t(
-                        'server.sandboxGeneralTagTitle',
-                        'Runs in a DinD general container (writable rootfs, shared network)',
-                      )}
-                    >
-                      <Box size={11} aria-hidden="true" />
-                      {t('server.sandboxGeneralTag', 'General container')}
-                    </span>
-                  ) : (
-                    <span
-                      className="hub-tag muted flex-shrink-0"
-                      style={{ fontSize: 11 }}
-                      title={t(
-                        'server.sandboxLocalTagTitle',
-                        'Runs locally inside the mcphub container',
-                      )}
-                    >
-                      {t('server.sandboxLocalTag', 'Local')}
-                    </span>
-                  ))}
+                  (() => {
+                    const meta = {
+                      sandbox: {
+                        label: t('server.sandboxTag', '隔离沙箱'),
+                        title: t('server.sandboxTagTitle', '在 DinD 隔离沙箱容器中运行'),
+                        style: {} as React.CSSProperties,
+                        cls: 'hub-tag accent inline-flex items-center gap-1 flex-shrink-0',
+                      },
+                      general: {
+                        label: t('server.sandboxGeneralTag', '通用沙箱'),
+                        title: t('server.sandboxGeneralTagTitle', '在 DinD 通用沙箱容器中运行'),
+                        style: {
+                          color: 'var(--hub-accent)',
+                          borderColor: 'var(--hub-accent)',
+                        } as React.CSSProperties,
+                        cls: 'hub-tag inline-flex items-center gap-1 flex-shrink-0',
+                      },
+                      shared: {
+                        label: t('server.sandboxSharedTag', '共用容器'),
+                        title: t('server.sandboxSharedTagTitle', '在共用容器池（Pool）中运行'),
+                        style: {
+                          color: 'var(--hub-accent)',
+                          borderColor: 'var(--hub-accent)',
+                          borderStyle: 'dashed',
+                        } as React.CSSProperties,
+                        cls: 'hub-tag inline-flex items-center gap-1 flex-shrink-0',
+                      },
+                      local: {
+                        label: t('server.sandboxLocalTag', '本机容器'),
+                        title: t('server.sandboxLocalTagTitle', '在 mcphub 容器内本地运行'),
+                        style: {} as React.CSSProperties,
+                        cls: 'hub-tag muted inline-flex items-center gap-1 flex-shrink-0',
+                      },
+                    }[runtimeMode];
+                    const fbMap: Record<string, string> = {
+                      'pool-offline': t('server.fbPoolOffline', '共用池离线，已临时回退本机'),
+                      'pool-unconfigured': t('server.fbPoolUnconfigured', '未配置 GeneralSandbox，已回退本机'),
+                      staging: t('server.fbStaging', '文件暂存需在本地运行'),
+                      proxy: t('server.fbProxy', '代理配置需在本地运行'),
+                      'owner-grant': t('server.fbOwnerGrant', '权限授权需在本地运行'),
+                      'runtime-disabled': t('server.fbRuntimeDisabled', '容器运行模式未启用'),
+                    };
+                    const fbText = server.runtimeFallback ? fbMap[server.runtimeFallback] || server.runtimeFallback : undefined;
+                    return (
+                      <span
+                        className={meta.cls}
+                        style={{
+                          fontSize: 11,
+                          ...meta.style,
+                          ...(fbText ? { borderColor: 'var(--hub-warn, #d97706)' } : {}),
+                        }}
+                        title={fbText ? `${meta.title} · ${fbText}` : meta.title}
+                      >
+                        {runtimeMode !== 'local' && <Box size={11} aria-hidden="true" />}
+                        {meta.label}
+                        {fbText ? ' *' : ''}
+                      </span>
+                    );
+                  })()}
                 {server.error && (
                   <div className="relative" ref={errorPopoverRef}>
                     <button

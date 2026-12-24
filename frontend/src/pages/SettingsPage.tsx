@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import {
+  Boxes,
   Cpu,
   KeyRound,
   Package,
@@ -39,6 +40,7 @@ import RoutingNetworkSection from '@/components/settings/RoutingNetworkSection';
 import SmartRoutingSection from '@/components/settings/SmartRoutingSection';
 import ToolResultCompressionSection from '@/components/settings/ToolResultCompressionSection';
 import FileStagingSection from '@/components/settings/FileStagingSection';
+import SandboxRuntimeSection from '@/components/settings/SandboxRuntimeSection';
 import InstallMaintenanceSection from '@/components/settings/InstallMaintenanceSection';
 import AccountSecuritySection from '@/components/settings/AccountSecuritySection';
 
@@ -47,6 +49,7 @@ const CATEGORY_ICONS: Record<SettingsCategoryId, React.ReactNode> = {
   access: <KeyRound size={15} aria-hidden="true" />,
   routing: <Shield size={15} aria-hidden="true" />,
   intelligence: <Cpu size={15} aria-hidden="true" />,
+  containers: <Boxes size={15} aria-hidden="true" />,
   environment: <Package size={15} aria-hidden="true" />,
   account: <UserCheck size={15} aria-hidden="true" />,
 };
@@ -441,6 +444,15 @@ const SettingsPage: React.FC = () => {
                 onDirtyChange={handleDirtyChange}
               />
               <FileStagingSection
+                highlightedSection={highlightedSection}
+                onDirtyChange={handleDirtyChange}
+              />
+            </div>
+          )}
+
+          {activeCategory === 'containers' && (
+            <div className="space-y-4">
+              <SandboxRuntimeSection
                 highlightedSection={highlightedSection}
                 onDirtyChange={handleDirtyChange}
               />

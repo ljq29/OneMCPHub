@@ -124,7 +124,7 @@ const ServersPage: React.FC = () => {
   }, [hasLoadedServers, allTagOptions, tagFilter, setTagFilter]);
 
   const runtimeCounts = useMemo(() => {
-    const counts = { sandbox: 0, general: 0, local: 0, remote: 0 };
+    const counts = { sandbox: 0, general: 0, shared: 0, local: 0, remote: 0 };
     for (const server of allServers) counts[getServerRuntimeKind(server)] += 1;
     return counts;
   }, [allServers]);
@@ -368,8 +368,9 @@ const ServersPage: React.FC = () => {
             [
               ['all', t('server.runtimeFilterAll', { defaultValue: '全部环境' }), allServers.length],
               ['sandbox', t('server.runtimeFilterSandbox', { defaultValue: '沙箱' }), runtimeCounts.sandbox],
-              ['general', t('server.runtimeFilterGeneral', { defaultValue: '通用容器' }), runtimeCounts.general],
-              ['local', t('server.runtimeFilterLocal', { defaultValue: '本地' }), runtimeCounts.local],
+              ['general', t('server.runtimeFilterGeneral', { defaultValue: '通用沙箱' }), runtimeCounts.general],
+              ['shared', t('server.runtimeFilterShared', { defaultValue: '共用容器' }), runtimeCounts.shared],
+              ['local', t('server.runtimeFilterLocal', { defaultValue: '本机' }), runtimeCounts.local],
               ['remote', t('server.runtimeFilterRemote', { defaultValue: '远端' }), runtimeCounts.remote],
             ] as [ServerRuntimeFilter, string, number][]
           ).map(([k, l, n]) => (

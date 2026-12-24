@@ -150,9 +150,9 @@ import { registerMcpEventHandlers } from './mcpEventsService.js';
 import { deleteCredentialBindings, missingCredentialError } from './credentialBindingService.js';
 import {
   CredentialBindingError,
-  hasCredentialTemplate,
   hasPersonalAuthentication,
   resolveCredentialArguments,
+  hasCredentialTemplate,
   hasUrlCredentialSlots,
   validateCredentialTemplate,
 } from '../utils/credentialTemplate.js';
@@ -174,8 +174,11 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import {
   isSandboxRuntimeEnabled,
   resolveEffectiveRuntimeMode,
+  resolveSandboxDecision,
   shouldRunInSandbox,
 } from './sandbox/sandboxConfig.js';
+import { AgentStdioTransport } from './sandbox/agentStdioTransport.js';
+import { startSharedAgentTransport } from './sandbox/sharedPool.js';
 import {
   cleanupOrphanSandboxes,
   ensureSandbox,
@@ -2325,7 +2328,7 @@ const runsOwnedStdio = (conf: ServerConfig | undefined): conf is ServerConfig & 
       conf.owner && usesStdioTransport(conf),
   );
 
-const containerTransports = new WeakMap<object, SandboxProfile>();
+const containerTransports = new WeakMap<object, ServerRuntimeMode>();
 
 export const createTransportFromConfig = async (
   name: string,
@@ -2476,17 +2479,25 @@ export const createTransportFromConfig = async (
       );
     }
 
-    if (shouldRunInSandbox(conf)) {
+    const runtimeDecision = resolveSandboxDecision(conf);
+    if (!runtimeDecision.enabled && runtimeDecision.reason === 'pool-offline-strict') {
+      throw new Error(
+        `Shared pool is offline and fallback to local is disabled for server "${name}"`,
+      );
+    }
+
+    if (runtimeDecision.enabled) {
       const systemConfigDao = getSystemConfigDao();
       const sandboxSystemConfig = await systemConfigDao.get();
-      // Only the server's own configured env crosses into the sandbox: hub secrets
-      // (JWT_SECRET, DB credentials, encryption keys) must never be inherited.
-      const sandboxEnv: Record<string, string> = { ...(conf.env ?? {}) };
+      const agentEnv: Record<string, string> = {};
+      for (const [k, v] of Object.entries(conf.env ?? {})) {
+        if (typeof v === 'string') agentEnv[k] = v;
+      }
       if (
         sandboxSystemConfig?.install?.pythonIndexUrl &&
         (conf.command === 'uvx' || conf.command === 'uv' || conf.command === 'python')
       ) {
-        sandboxEnv.UV_DEFAULT_INDEX = sandboxSystemConfig.install.pythonIndexUrl;
+        agentEnv.UV_DEFAULT_INDEX = sandboxSystemConfig.install.pythonIndexUrl;
       }
       if (
         sandboxSystemConfig?.install?.npmRegistry &&
@@ -2496,11 +2507,90 @@ export const createTransportFromConfig = async (
           conf.command === 'yarn' ||
           conf.command === 'node')
       ) {
-        sandboxEnv.npm_config_registry = sandboxSystemConfig.install.npmRegistry;
+        agentEnv.npm_config_registry = sandboxSystemConfig.install.npmRegistry;
       }
+
+      if (runtimeDecision.useAgent) {
+        const isPersonalCreds = hasCredentialTemplate(conf);
+        const principalHash = isPersonalCreds
+          ? principalUsername
+            ? createHash('sha256').update(principalUsername).digest('hex').slice(0, 32)
+            : createHash('sha256').update(JSON.stringify(conf.env ?? {})).digest('hex').slice(0, 32)
+          : undefined;
+        const expandedArgs = replaceEnvVars(conf.args ?? [], agentEnv) as string[];
+        const resolvedArgs = resolveCredentialArguments(conf, expandedArgs);
+        const maxBufferSize = validateMaxBufferSize(conf.options?.maxBufferSize);
+        const processKey = `srv:${name}|${principalHash ? principalHash.slice(0, 16) : 'shared'}`;
+        const spawnBase = {
+          processKey,
+          uidClass: (isPersonalCreds ? 'personal' : 'shared') as 'personal' | 'shared',
+          ...(principalHash ? { principalHash } : {}),
+          command: conf.command.trim(),
+          args: resolvedArgs,
+          env: agentEnv,
+        };
+        const isPersonal = isPersonalCreds || hasPersonalAuthentication(conf);
+        const onStderrLine = (message: string) =>
+          withServerLogContext(name, () =>
+            logger.log('Upstream server stderr', JSON.stringify({ serverName: name, message })),
+          );
+
+        if (runtimeDecision.mode === 'shared') {
+          const lease = await startSharedAgentTransport({
+            stickyKey: principalHash ? `${name}:${principalHash}` : name,
+            transportOptions: {
+              spawnRequest: spawnBase,
+              serverName: name,
+              maxBufferSize,
+              isPersonal,
+              onStderrLine,
+            },
+          });
+          containerTransports.set(lease.transport, 'shared');
+          logger.log(
+            `Server "${name}" running in shared pool container on runner ${lease.runnerId} (${lease.transport ? 'agent' : ''})`,
+          );
+          return lease.transport;
+        }
+
+        let sandboxHandle;
+        try {
+          sandboxHandle = await ensureSandbox(name, conf, agentEnv);
+        } catch (error) {
+          withServerLogContext(name, () =>
+            logger.error('Failed to prepare sandbox container', {
+              serverName: name,
+              error: summarizeErrorForLogging(error),
+            }),
+          );
+          throw error;
+        }
+        const cid = sandboxHandle.containerId;
+        const agentTransport = new AgentStdioTransport({
+          baseUrl: sandboxHandle.baseUrl,
+          token: sandboxHandle.token,
+          spawnRequest: spawnBase,
+          serverName: name,
+          maxBufferSize,
+          isPersonal,
+          onStderrLine,
+          onClosed: () => {
+            void releaseSandbox(cid).catch((error) =>
+              logger.warn('Error releasing sandbox container lease', { serverName: name, error }),
+            );
+          },
+        });
+        containerTransports.set(agentTransport, runtimeDecision.mode);
+        logger.log(
+          `Server "${name}" running in ${runtimeDecision.mode} agent container ${sandboxHandle.containerName} (${sandboxHandle.baseUrl})`,
+        );
+        return agentTransport;
+      }
+
+      // Emergency fallback to mcp-proxy Streamable HTTP (non-personal only).
       let sandboxHandle;
       try {
-        sandboxHandle = await ensureSandbox(name, conf, sandboxEnv);
+        sandboxHandle = await ensureSandbox(name, conf, agentEnv);
       } catch (error) {
         withServerLogContext(name, () =>
           logger.error('Failed to prepare sandbox container', {
@@ -2532,17 +2622,10 @@ export const createTransportFromConfig = async (
         try {
           await releaseSandbox(sandboxHandle.containerId);
         } catch (error) {
-          logger.warn('Error releasing sandbox container lease', {
-            serverName: name,
-            containerId: sandboxHandle.containerId,
-            error,
-          });
+          logger.warn('Error releasing sandbox container lease', { serverName: name, error });
         }
       };
-      containerTransports.set(sandboxTransport, sandboxHandle.profile);
-      logger.log(
-        `Server "${name}" running in ${sandboxHandle.profile} container ${sandboxHandle.containerName} (${sandboxHandle.url})`,
-      );
+      containerTransports.set(sandboxTransport, runtimeDecision.profile);
       return sandboxTransport;
     }
 
@@ -4255,6 +4338,11 @@ export const getServersInfo = async (
             ? resolveEffectiveRuntimeMode(sandboxedConfig)
             : 'local';
         const sandboxed = runtimeMode !== 'local';
+        const decisionForInfo = sandboxedConfig ? resolveSandboxDecision(sandboxedConfig) : undefined;
+        const runtimeFallback =
+          runtimeMode === 'local' && decisionForInfo && !decisionForInfo.enabled
+            ? decisionForInfo.fallback
+            : undefined;
         const oauthConnected = Boolean(
           serverConfig?.oauth?.accessToken || serverConfig?.oauth?.refreshToken,
         );
@@ -4311,6 +4399,7 @@ export const getServersInfo = async (
           enabled,
           sandboxed,
           runtimeMode,
+          ...(runtimeFallback ? { runtimeFallback } : {}),
           ...(isRequestScopedTarget(runtimeConfig) || isRequestScopedTarget(serverConfig)
             ? { requestScoped: true }
             : {}),
@@ -4590,12 +4679,13 @@ export const reinstallServer = async (serverName: string): Promise<void> => {
   }
 
   try {
-    if (shouldRunInSandbox(serverConfig)) {
+    const reinstallDecision = resolveSandboxDecision(serverConfig);
+    if (reinstallDecision.enabled && reinstallDecision.profile !== 'shared') {
       // Containers mount a persistent /home/mcp volume, so Hub-local cache cleanup
       // cannot reach their npx/uv caches. Drop the container and its home volume
       // so the reconnect starts from a clean package cache.
       await removeSandbox(serverName, { purgeHome: true });
-    } else {
+    } else if (!reinstallDecision.enabled) {
       pendingReinstalls.add(serverName);
       // For npx, clear cache directory synchronously before reconnect.
       // For uvx, this is a no-op — refresh is handled via --refresh flag injection.

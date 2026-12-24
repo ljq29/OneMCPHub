@@ -4,8 +4,9 @@ import { logger } from '../utils/logger.js';
 import { getSandboxService } from './sandbox/sandboxManager.js';
 import { resolveSandboxSettings } from './sandbox/sandboxConfig.js';
 import { getLocalStdioProcesses } from './mcpService.js';
+import { collectSharedPoolProcessRss } from './sandbox/sharedPool.js';
 
-export type ResourceRuntime = 'sandbox' | 'local' | 'remote';
+export type ResourceRuntime = 'sandbox' | 'local' | 'remote' | 'shared';
 
 export interface ServerResourceInput {
   name: string;
@@ -313,6 +314,11 @@ const buildSnapshot = async (
   const localByServer = collectLocalProcessStats(localProcesses);
   const hubStats = readHubCgroupStats();
 
+  const sharedRss: Record<string, number> =
+    servers.some((server) => server.runtime === 'shared')
+      ? await collectSharedPoolProcessRss().catch(() => ({}))
+      : {};
+
   const serverResources: Record<string, ServerResourceUsage> = {};
   for (const server of servers) {
     if (server.runtime === 'sandbox') {
@@ -329,6 +335,12 @@ const buildSnapshot = async (
               containerName: stat.containerName,
             }
           : {}),
+      };
+    } else if (server.runtime === 'shared') {
+      const mem = sharedRss[server.name];
+      serverResources[server.name] = {
+        runtime: 'shared',
+        ...(mem !== undefined ? { memUsedMb: mem } : {}),
       };
     } else if (server.runtime === 'local') {
       const stat = localByServer.get(server.name);

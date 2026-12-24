@@ -390,22 +390,25 @@ describe('serverFormUi helpers', () => {
 describe('sandbox runtime mode select mapping', () => {
   it('maps stored sandbox config to select values', () => {
     expect(sandboxModeToSelectValue(undefined)).toBe('');
-    expect(sandboxModeToSelectValue(false)).toBe('false');
-    expect(sandboxModeToSelectValue(true)).toBe('true');
-    expect(sandboxModeToSelectValue({ memoryMb: 1024 })).toBe('true');
-    expect(sandboxModeToSelectValue({ profile: 'sandbox' })).toBe('true');
+    expect(sandboxModeToSelectValue(false)).toBe('local');
+    expect(sandboxModeToSelectValue(true)).toBe('sandbox');
+    expect(sandboxModeToSelectValue({ memoryMb: 1024 })).toBe('sandbox');
+    expect(sandboxModeToSelectValue({ profile: 'sandbox' })).toBe('sandbox');
     expect(sandboxModeToSelectValue({ profile: 'general' })).toBe('general');
+    expect(sandboxModeToSelectValue({ profile: 'shared' })).toBe('shared');
+    expect(sandboxModeToSelectValue({ profile: 'local' })).toBe('local');
     expect(sandboxModeToSelectValue({ profile: 'general', memoryMb: 768 })).toBe('general');
   });
 
   it('maps select values to config while preserving overrides', () => {
     expect(sandboxSelectValueToConfig('', { profile: 'general' })).toBeUndefined();
-    expect(sandboxSelectValueToConfig('false', { profile: 'general' })).toBe(false);
+    expect(sandboxSelectValueToConfig('local', { profile: 'general' })).toBe(false);
     expect(sandboxSelectValueToConfig('general', true)).toEqual({ profile: 'general' });
+    expect(sandboxSelectValueToConfig('shared', true)).toEqual({ profile: 'shared' });
     expect(
       sandboxSelectValueToConfig('general', { image: 'img:1', memoryMb: 1024, profile: 'sandbox' }),
     ).toEqual({ image: 'img:1', memoryMb: 1024, profile: 'general' });
-    expect(sandboxSelectValueToConfig('true', { profile: 'general' })).toBe(true);
-    expect(sandboxSelectValueToConfig('true', { profile: 'general', cpus: 2 })).toEqual({ cpus: 2 });
+    expect(sandboxSelectValueToConfig('sandbox', { profile: 'general' })).toBe(true);
+    expect(sandboxSelectValueToConfig('sandbox', { profile: 'general', cpus: 2 })).toEqual({ cpus: 2 });
   });
 });

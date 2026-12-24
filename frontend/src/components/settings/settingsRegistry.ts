@@ -6,6 +6,7 @@ export type SettingsCategoryId =
   | 'access'
   | 'routing'
   | 'intelligence'
+  | 'containers'
   | 'environment'
   | 'account';
 
@@ -24,6 +25,7 @@ export type SettingsSectionId =
   | 'smart-routing'
   | 'tool-compression'
   | 'file-staging'
+  | 'sandbox-runtime'
   | 'install-config'
   | 'mcp-router'
   | 'export-config'
@@ -73,6 +75,11 @@ export const SETTINGS_CATEGORIES: SettingsCategoryMeta[] = [
     id: 'intelligence',
     titleKey: 'settings.categories.intelligence',
     descriptionKey: 'settings.categories.intelligenceDesc',
+  },
+  {
+    id: 'containers',
+    titleKey: 'settings.categories.containers',
+    descriptionKey: 'settings.categories.containersDesc',
   },
   {
     id: 'environment',
@@ -277,6 +284,14 @@ export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
     descriptionKey: 'settings.fileStagingDescription',
     requiredPermissions: [PERMISSIONS.SETTINGS_SYSTEM_CONFIG],
     keywords: ['file', 'staging', 'quota', 'upload', 'download', 'ttl', '文件', '暂存', '配额'],
+  },
+  {
+    id: 'sandbox-runtime',
+    category: 'containers',
+    titleKey: 'settings.sandboxRuntimeTitle',
+    descriptionKey: 'settings.sandboxRuntimeDescription',
+    requiredPermissions: [PERMISSIONS.SETTINGS_SYSTEM_CONFIG],
+    keywords: ['sandbox', 'dind', 'container', 'shared pool', '沙箱', '容器', '共用', '隔离'],
   },
   {
     id: 'install-config',

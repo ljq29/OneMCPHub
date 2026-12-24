@@ -756,18 +756,25 @@ const normalizeServerSandbox = (value: unknown): ServerConfig['sandbox'] => {
   }
   const raw = value as Record<string, unknown>;
   const normalized: {
-    profile?: 'general';
+    profile?: 'general' | 'shared' | 'local';
     image?: string;
     memoryMb?: number;
     cpus?: number;
   } = {};
   if (raw.profile !== undefined && raw.profile !== null && raw.profile !== '') {
-    if (raw.profile !== 'sandbox' && raw.profile !== 'general') {
+    if (
+      raw.profile !== 'sandbox' &&
+      raw.profile !== 'general' &&
+      raw.profile !== 'shared' &&
+      raw.profile !== 'local'
+    ) {
       throw new ServerConfigValidationError(
-        'sandbox.profile must be either "sandbox" or "general"',
+        'sandbox.profile must be one of "sandbox", "general", "shared", "local"',
       );
     }
-    if (raw.profile === 'general') normalized.profile = 'general';
+    if (raw.profile !== 'sandbox') {
+      normalized.profile = raw.profile as 'general' | 'shared' | 'local';
+    }
   }
   if (raw.image !== undefined && raw.image !== null && raw.image !== '') {
     if (typeof raw.image !== 'string') {

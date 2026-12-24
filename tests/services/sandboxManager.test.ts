@@ -14,6 +14,7 @@ const settings: SandboxSettings = {
   defaultEnabled: false,
   startTimeoutMs: 5000,
   maxMemoryMb: 0,
+  useMcpProxyFallback: true,
 };
 
 const config: ServerConfig = {

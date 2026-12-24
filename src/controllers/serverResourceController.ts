@@ -23,11 +23,14 @@ export const getServerResources = async (req: Request, res: Response): Promise<v
           type === 'graphql' ||
           server.requestScoped,
       );
+      const runtimeMode = (server as { runtimeMode?: string }).runtimeMode;
       const runtime: ResourceRuntime = isRemote
         ? 'remote'
-        : server.sandboxed === true
-          ? 'sandbox'
-          : 'local';
+        : runtimeMode === 'shared'
+          ? 'shared'
+          : server.sandboxed === true
+            ? 'sandbox'
+            : 'local';
       return {
         name: server.name,
         runtime,

@@ -112,6 +112,11 @@ import {
 } from '../services/toolResultCompressionService.js';
 import { normalizeOidcLogoutRedirectUrl } from '../utils/oidcLogoutRedirect.js';
 import { runAfterTransactionCommit, withDatabaseSavepoint } from '../db/transactionContext.js';
+import {
+  normalizeStdioRuntimeSettings,
+  StdioRuntimeSettingsError,
+} from '../services/sandbox/stdioRuntimeSettings.js';
+import { isGeneralSandboxConfigured, resolveSandboxSettings } from '../services/sandbox/sandboxConfig.js';
 import { respondAfterConfigurationCommit } from '../middlewares/replicaConfig.js';
 import { normalizeAuditRetentionDays, recordAuditEvent } from '../services/auditService.js';
 
@@ -172,6 +177,7 @@ const SYSTEM_CONFIG_AUDIT_FIELDS = new Set([
   'network',
   'toolPolicies',
   'adminMcp',
+  'stdioRuntime',
 ]);
 import { setCachedSystemConfig } from '../utils/systemConfigCache.js';
 import { resolveAdminMcpSettings } from '../services/adminMcp/settings.js';
@@ -567,8 +573,20 @@ export const getAllSettings = async (req: Request, res: Response): Promise<void>
         basePath: appConfig.basePath,
       }),
     );
+    const effectiveSandboxSettings = resolveSandboxSettings();
     const systemConfigForResponse = {
       ...systemConfigWithFallback,
+      stdioRuntime: {
+        enabled: effectiveSandboxSettings.enabled,
+        defaultMode: effectiveSandboxSettings.defaultMode,
+        fallbackToLocalOnPoolOffline: effectiveSandboxSettings.fallbackToLocalOnPoolOffline,
+        defaultImage: systemConfigWithFallback.stdioRuntime?.defaultImage,
+        defaultMemoryMb: effectiveSandboxSettings.defaultMemoryMb,
+        defaultCpus: effectiveSandboxSettings.defaultCpus,
+        pidsLimit: effectiveSandboxSettings.pidsLimit,
+        startTimeoutMs: effectiveSandboxSettings.startTimeoutMs,
+        maxMemoryMb: effectiveSandboxSettings.maxMemoryMb,
+      },
       install: {
         ...systemConfigWithFallback.install,
         baseUrlConfigured,
@@ -597,7 +615,8 @@ export const getAllSettings = async (req: Request, res: Response): Promise<void>
 
     const response: ApiResponse = {
       success: true,
-      data: createSafeJSON(
+      data: {
+        ...(createSafeJSON(
         (req as any).user?.isAdmin
           ? settings
           : {
@@ -615,7 +634,9 @@ export const getAllSettings = async (req: Request, res: Response): Promise<void>
                 (key) => key.kind === 'user' && key.owner === getRequestUser(req)?.username,
               ),
             },
-      ),
+        ) as Record<string, unknown>),
+        generalSandboxConfigured: isGeneralSandboxConfigured(),
+      },
     };
     res.json(response);
   } catch (error) {
@@ -2881,6 +2902,49 @@ export const resetToolDescription = async (req: Request, res: Response): Promise
   }
 };
 
+let defaultStdioReconnectTimer: NodeJS.Timeout | null = null;
+const scheduleDefaultStdioRuntimeReconnect = (): void => {
+  if (defaultStdioReconnectTimer) clearTimeout(defaultStdioReconnectTimer);
+  defaultStdioReconnectTimer = setTimeout(() => {
+    defaultStdioReconnectTimer = null;
+    void (async () => {
+      try {
+        const servers = await getServerDao().findAll();
+        const targets = servers.filter(
+          (server: any) =>
+            server.enabled !== false &&
+            Boolean(server.command) &&
+            (!server.type || server.type === 'stdio') &&
+            server.sandbox === undefined &&
+            server.startOnDemand !== true &&
+            !(Array.isArray(server.credentialTemplate) && server.credentialTemplate.length > 0),
+        );
+        let cursor = 0;
+        const workers = Array.from({ length: 2 }, async () => {
+          while (cursor < targets.length) {
+            const current = targets[cursor++];
+            if (!current) break;
+            try {
+              await reconnectServer(current.name);
+            } catch (error) {
+              logger.warn('Failed to reconnect stdio server after runtime default change', {
+                serverName: current.name,
+                error: (error as Error)?.message || String(error),
+              });
+            }
+          }
+        });
+        await Promise.all(workers);
+      } catch (error) {
+        logger.warn('Failed to schedule stdio reconnect after runtime default change', {
+          error: (error as Error)?.message || String(error),
+        });
+      }
+    })();
+  }, 800);
+  defaultStdioReconnectTimer.unref?.();
+};
+
 export const updateSystemConfig = async (req: Request, res: Response): Promise<void> => {
   const user = getRequestUser(req);
   if (!user?.isAdmin) {
@@ -2909,6 +2973,7 @@ export const updateSystemConfig = async (req: Request, res: Response): Promise<v
       network,
       toolPolicies,
       adminMcp,
+      stdioRuntime: requestStdioRuntime,
     } = req.body;
     if (
       oauthServer?.approvalLifetime !== undefined &&
@@ -3136,6 +3201,21 @@ export const updateSystemConfig = async (req: Request, res: Response): Promise<v
     const hasAdminMcpUpdate =
       typeof adminMcp?.enabled === 'boolean' || typeof adminMcp?.readOnly === 'boolean';
 
+    let stdioRuntimeUpdate: ReturnType<typeof normalizeStdioRuntimeSettings>;
+    try {
+      stdioRuntimeUpdate = normalizeStdioRuntimeSettings(requestStdioRuntime);
+      if (stdioRuntimeUpdate?.defaultMode === 'shared' && !isGeneralSandboxConfigured()) {
+        throw new StdioRuntimeSettingsError(
+          'defaultMode "shared" requires GeneralSandbox (MCP_GENERAL_SANDBOX) to be configured in the stack',
+        );
+      }
+    } catch (error) {
+      res.status(400).json({ success: false, message: (error as Error).message });
+      return;
+    }
+    const hasStdioRuntimeUpdate =
+      stdioRuntimeUpdate !== undefined && Object.keys(stdioRuntimeUpdate).length > 0;
+
     let validatedAuditRetentionDays: number | undefined;
     if (audit !== undefined) {
       if (typeof audit !== 'object' || audit === null || Array.isArray(audit)) {
@@ -3210,6 +3290,7 @@ export const updateSystemConfig = async (req: Request, res: Response): Promise<v
       !hasFileStagingUpdate &&
       !hasNetworkUpdate &&
       !hasAdminMcpUpdate &&
+      !hasStdioRuntimeUpdate &&
       toolPolicies === undefined
     ) {
       res.status(400).json({
@@ -4003,6 +4084,14 @@ export const updateSystemConfig = async (req: Request, res: Response): Promise<v
       };
     }
 
+    const previousStdioRuntimeJson = JSON.stringify(systemConfig.stdioRuntime ?? null);
+    if (stdioRuntimeUpdate) {
+      systemConfig.stdioRuntime = {
+        ...systemConfig.stdioRuntime,
+        ...stdioRuntimeUpdate,
+      };
+    }
+
     if (toolPolicies !== undefined) systemConfig.toolPolicies = toolPolicies;
 
     if (hasAdminMcpUpdate) {
@@ -4030,6 +4119,12 @@ export const updateSystemConfig = async (req: Request, res: Response): Promise<v
 
       await runAfterTransactionCommit(() => {
         setCachedSystemConfig(systemConfig);
+        if (
+          hasStdioRuntimeUpdate &&
+          previousStdioRuntimeJson !== JSON.stringify(systemConfig.stdioRuntime ?? null)
+        ) {
+          scheduleDefaultStdioRuntimeReconnect();
+        }
         if (needsSync) {
           logger.log('SmartRouting configuration changed - syncing all existing server tools...');
           // Run sync asynchronously via the centralized scheduler to avoid blocking the response

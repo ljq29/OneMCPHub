@@ -224,8 +224,21 @@ export interface MyCredentialBinding {
 }
 
 // Server config types
+export type StdioRuntimeMode = 'sandbox' | 'general' | 'shared' | 'local';
+export interface StdioRuntimeSettings {
+  enabled?: boolean;
+  defaultMode?: StdioRuntimeMode;
+  fallbackToLocalOnPoolOffline?: boolean;
+  defaultImage?: string;
+  defaultMemoryMb?: number;
+  defaultCpus?: number;
+  pidsLimit?: number;
+  startTimeoutMs?: number;
+  maxMemoryMb?: number;
+}
+
 export interface ServerSandboxConfig {
-  profile?: 'sandbox' | 'general';
+  profile?: StdioRuntimeMode;
   image?: string;
   memoryMb?: number;
   cpus?: number;
@@ -406,7 +419,8 @@ export interface Server {
   protocolVersion?: string;
   requestScoped?: boolean;
   sandboxed?: boolean;
-  runtimeMode?: 'sandbox' | 'general' | 'local';
+  runtimeMode?: StdioRuntimeMode;
+  runtimeFallback?: string;
   version?: string;
   owner?: string;
   visibility?: 'private' | 'group' | 'public';
@@ -680,7 +694,7 @@ export interface BearerKeyWritePayload extends Partial<Omit<BearerKey, 'id' | 't
 }
 
 export interface ServerResourceUsage {
-  runtime: 'sandbox' | 'local' | 'remote';
+  runtime: 'sandbox' | 'local' | 'remote' | 'shared';
   memUsedMb?: number;
   memLimitMb?: number;
   cpuPct?: number;

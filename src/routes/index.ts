@@ -130,6 +130,7 @@ import {
   getMcpSettingsJson,
 } from '../controllers/configController.js';
 import { callTool } from '../controllers/toolController.js';
+import { poolHeartbeatHandler, getPoolRegistry } from '../services/sandbox/sharedPool.js';
 import { getPrompt } from '../controllers/promptController.js';
 import {
   setBuiltinPromptGroupLink,
@@ -357,6 +358,9 @@ export const initRoutes = async (app: express.Application): Promise<void> => {
 
   // Hosted data-plane webhook ingress. HMAC-authenticated by INTERNAL_API_SECRET.
   app.post('/internal/v1/events', hostedInternalEventRateLimiter, receiveHostedInternalEvent);
+
+  // Self-registered shared pool runners authenticate with the pool bearer token.
+  app.post(`${config.basePath}/internal/pool/heartbeat`, poolHeartbeatHandler);
   app.get(
     '/internal/v1/hosted/runtime-catalog',
     hostedInternalEventRateLimiter,
@@ -480,6 +484,27 @@ export const initRoutes = async (app: express.Application): Promise<void> => {
     getServerConfig,
   );
   authenticatedRouter.get('/settings', requireManagementPermission('settings.read'), getAllSettings);
+
+  authenticatedRouter.get(
+    '/shared-pool/runners',
+    requireManagementPermission('system.config.manage'),
+    (_req, res) => {
+      const now = Date.now();
+      const runners = getPoolRegistry().list().map((r) => ({
+        runnerId: r.runnerId,
+        baseUrl: r.baseUrl,
+        online: r.healthy && !r.draining && now - r.lastSeen < 45_000,
+        healthy: r.healthy,
+        draining: r.draining,
+        activeProcesses: r.activeProcesses,
+        activePersonalProcesses: r.activePersonalProcesses,
+        capacityTotal: r.capacityTotal,
+        lastSeenAgoMs: Math.max(0, now - r.lastSeen),
+        agentVersion: r.agentVersion,
+      }));
+      res.json({ success: true, data: { runners } });
+    },
+  );
   authenticatedRouter.post('/servers', requireManagementPermission('server.create'), createServer);
   authenticatedRouter.post(
     '/servers/batch',

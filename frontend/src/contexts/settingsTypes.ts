@@ -1,5 +1,5 @@
 import type React from 'react';
-import type { ApiResponse, BearerKey, BearerKeyWritePayload, FileStagingConfig } from '@/types';
+import type { ApiResponse, BearerKey, BearerKeyWritePayload, FileStagingConfig, StdioRuntimeSettings } from '@/types';
 import type { FakeIpException } from '../../../src/types/network.js';
 import type { ToolPolicyRule } from '../../../src/types/toolPolicy.js';
 
@@ -9,6 +9,7 @@ export type SettingsSectionKey =
   | 'smartRouting'
   | 'toolResultCompression'
   | 'fileStaging'
+  | 'stdioRuntime'
   | 'oauthServer'
   | 'allowRegistration'
   | 'betterAuth'
@@ -191,6 +192,7 @@ export interface BetterAuthConfig {
 }
 
 export interface SystemSettings {
+  generalSandboxConfigured?: boolean;
   systemConfig?: {
     toolPolicies?: ToolPolicyRule[];
     routing?: RoutingConfig;
@@ -202,6 +204,7 @@ export interface SystemSettings {
     smartRouting?: SmartRoutingConfig;
     toolResultCompression?: ToolResultCompressionConfig;
     fileStaging?: FileStagingConfig;
+    stdioRuntime?: StdioRuntimeSettings;
     normalizeToolNames?: boolean;
     nameSeparator?: string;
     oauthServer?: OAuthServerConfig;
@@ -238,6 +241,8 @@ export interface TempRoutingConfig {
  * Groups, Tools, Skills, etc.). Updating a single settings section does not toggle
  * `initialLoading`, avoiding application-wide re-renders during saves.
  */
+export type StdioRuntimeConfig = StdioRuntimeSettings;
+
 export interface RuntimeSettingsContextValue {
   toolPolicies: ToolPolicyRule[] | undefined;
   routingConfig: RoutingConfig;
@@ -245,6 +250,8 @@ export interface RuntimeSettingsContextValue {
   smartRoutingConfig: SmartRoutingConfig;
   toolResultCompressionConfig: ToolResultCompressionConfig;
   fileStagingConfig: FileStagingConfig;
+  stdioRuntimeConfig: StdioRuntimeConfig;
+  generalSandboxConfigured: boolean;
   oauthServerConfig: OAuthServerConfig;
   allowRegistration: boolean;
   betterAuthConfig: BetterAuthConfig;
@@ -308,6 +315,9 @@ export interface SettingsActionsContextValue {
   ) => Promise<boolean | undefined>;
   updateFileStagingConfigBatch: (
     updates: Partial<FileStagingConfig>,
+  ) => Promise<boolean | undefined>;
+  updateStdioRuntimeConfigBatch: (
+    updates: Partial<StdioRuntimeConfig>,
   ) => Promise<boolean | undefined>;
   updateOAuthServerConfig: (
     key: keyof OAuthServerConfig,

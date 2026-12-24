@@ -14,12 +14,13 @@ describe('settingsRegistry', () => {
     capabilities: { [PERMISSIONS.SETTINGS_SMART_ROUTING]: 'allow' as const },
   };
 
-  it('shows all 6 categories to admins and only user-accessible categories to ordinary users', () => {
+  it('shows all 7 categories to admins and only user-accessible categories to ordinary users', () => {
     expect(getVisibleCategories(adminAccess).map((c) => c.id)).toEqual([
       'general',
       'access',
       'routing',
       'intelligence',
+      'containers',
       'environment',
       'account',
     ]);
