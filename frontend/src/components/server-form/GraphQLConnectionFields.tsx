@@ -418,6 +418,7 @@ export const GraphQLConnectionFields: React.FC<GraphQLConnectionFieldsProps> = (
           onFieldMutated();
           onRemoveHeaderVar(index);
         }}
+        presetKind="header"
         keyPlaceholder="Authorization"
         valuePlaceholder="Bearer token..."
         getRemoveAriaLabel={(index) =>

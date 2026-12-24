@@ -453,6 +453,7 @@ export const ConnectionSection: React.FC<ConnectionSectionProps> = ({
                   onFieldMutated();
                   onRemoveHeaderVar(index);
                 }}
+                presetKind="header"
                 keyPlaceholder="Authorization"
                 valuePlaceholder="Bearer token..."
                 getRemoveAriaLabel={(index) =>
@@ -505,6 +506,7 @@ export const ConnectionSection: React.FC<ConnectionSectionProps> = ({
                   onFieldMutated();
                   onRemoveHeaderVar(index);
                 }}
+                presetKind="header"
                 keyPlaceholder="Authorization"
                 valuePlaceholder="Bearer token..."
                 getRemoveAriaLabel={(index) =>
@@ -537,6 +539,7 @@ export const ConnectionSection: React.FC<ConnectionSectionProps> = ({
                   t('server.removeEnvVar', { index, defaultValue: `Remove variable ${index}` })
                 }
                 separator="="
+                presetKind="env"
               />
             </>
           ) : (
@@ -566,6 +569,7 @@ export const ConnectionSection: React.FC<ConnectionSectionProps> = ({
                 hint={t('server.argumentsHint')}
                 addLabel={t('server.addArgument')}
                 args={formData.args || []}
+                presetKind="arg"
                 onAdd={() => {
                   onFieldMutated();
                   setFormData((prev) => ({ ...prev, args: [...(prev.args || []), ''] }));
@@ -613,6 +617,7 @@ export const ConnectionSection: React.FC<ConnectionSectionProps> = ({
                   t('server.removeEnvVar', { index, defaultValue: `Remove variable ${index}` })
                 }
                 separator="="
+                presetKind="env"
               />
             </>
           )}
