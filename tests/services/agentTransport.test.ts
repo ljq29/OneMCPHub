@@ -203,6 +203,37 @@ describe('AgentStdioTransport against real Agent HTTP server', () => {
     await t2.close();
   });
 
+  it('background heartbeat loop sends runnerId and non-empty stats payload', async () => {
+    const payloads: any[] = [];
+    const recv = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        payloads.push(JSON.parse(body));
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: true }));
+      });
+    });
+    await new Promise<void>((r) => recv.listen(0, '127.0.0.1', () => r()));
+    const rport = (recv.address() as any).port;
+    const h = await makeHarness({
+      registerUrl: `http://127.0.0.1:${rport}/hb`,
+      heartbeatIntervalMs: 200,
+    });
+    try {
+      await new Promise((r) => setTimeout(r, 900));
+      expect(payloads.length).toBeGreaterThanOrEqual(2);
+      for (const p of payloads) {
+        expect(typeof p.runnerId).toBe('string');
+        expect(p.runnerId.length).toBeGreaterThan(0);
+        expect(p.listenPort).toBeGreaterThan(0);
+        expect(typeof p.capacityTotal).toBe('number');
+      }
+    } finally {
+      await new Promise<void>((r) => recv.close(() => r()));
+    }
+  });
+
   it('enforces bearer auth on process endpoints', async () => {
     const h = await makeHarness();
     const bad = await fetch(`${h.baseUrl}/v1/processes`, {

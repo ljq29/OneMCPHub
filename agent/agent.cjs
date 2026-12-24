@@ -120,6 +120,7 @@ function createAgent(options = {}) {
   const liveHashByUid = new Map();
   let draining = false;
   let startedAt = Date.now();
+  const runnerId = String(process.env.POOL_RUNNER_ID || process.env.HOSTNAME || os.hostname() || '').trim();
 
   const activeProcesses = () => {
     let n = 0;
@@ -530,6 +531,7 @@ function createAgent(options = {}) {
   pingTimer.unref?.();
 
   const stats = () => ({
+    runnerId,
     activeProcesses: activeProcesses(),
     activePersonalProcesses: activePersonal(),
     capacityTotal: maxProcesses,
@@ -555,7 +557,10 @@ function createAgent(options = {}) {
         body: JSON.stringify(stats()),
         signal: ctrl.signal,
       });
-      return r.ok;
+      const ok = r.ok;
+      await r.text().catch(() => '');
+      if (!ok) console.warn('[mcphub-agent] heartbeat rejected with status', r.status);
+      return ok;
     } catch {
       return false;
     } finally {
