@@ -1561,7 +1561,15 @@
     "documentationUrl": "URL документации",
     "documentationUrlPlaceholder": "https://docs.example.com (необязательно)",
     "repositoryLink": "Репозиторий",
-    "documentationLink": "Документация"
+    "documentationLink": "Документация",
+    "listColName": "Отображаемое имя",
+    "listColId": "ID сервера",
+    "listColVersion": "Версия",
+    "listColMode": "Режим работы",
+    "listColType": "Тип",
+    "listColVisibility": "Видимость",
+    "listColContext": "Контекст",
+    "listColProtocolActions": "Протокол MCP / Действия"
   },
   "clientConfig": {
     "marketplaceButton": "Каталог плагинов",

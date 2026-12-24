@@ -552,7 +552,15 @@
       "statsSummary": "{{toolCount}} công cụ · ~{{bytes}} định nghĩa · ~{{tokens}} token",
       "statsWarning": "Chỉ riêng danh sách công cụ này có thể tiến gần hoặc vượt quá cửa sổ ngữ cảnh phổ biến. Hãy cân nhắc chỉ phơi bày ít phép toán hơn.",
       "statsUnavailable": "Không thể đo các phép toán. Bạn vẫn có thể tiếp tục; máy chủ sẽ xác thực khi gửi."
-    }
+    },
+    "listColName": "Tên hiển thị",
+    "listColId": "Mã dịch vụ",
+    "listColVersion": "Phiên bản",
+    "listColMode": "Chế độ chạy",
+    "listColType": "Loại",
+    "listColVisibility": "Phạm vi hiển thị",
+    "listColContext": "Ngữ cảnh",
+    "listColProtocolActions": "Giao thức MCP / Thao tác"
   },
   "status": {
     "requestScoped": "Kết nối theo yêu cầu",

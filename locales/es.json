@@ -552,7 +552,15 @@
       "statsSummary": "{{toolCount}} herramientas · ~{{bytes}} de definiciones · ~{{tokens}} tokens",
       "statsWarning": "Esta lista de herramientas por sí sola puede acercarse o superar las ventanas de contexto habituales. Considera exponer menos operaciones.",
       "statsUnavailable": "No se pudieron medir las operaciones. Puedes continuar; el servidor las validará al enviarlas."
-    }
+    },
+    "listColName": "Nombre visible",
+    "listColId": "ID del servicio",
+    "listColVersion": "Versión",
+    "listColMode": "Modo de ejecución",
+    "listColType": "Tipo",
+    "listColVisibility": "Visibilidad",
+    "listColContext": "Contexto",
+    "listColProtocolActions": "Protocolo MCP / Acciones"
   },
   "status": {
     "requestScoped": "Conexión por solicitud",

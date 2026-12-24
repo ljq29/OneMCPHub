@@ -552,7 +552,15 @@
       "statsSummary": "{{toolCount}} araç · ~{{bytes}} tanım · ~{{tokens}} token",
       "statsWarning": "Bu araç listesi tek başına yaygın model bağlam pencerelerine yaklaşabilir veya aşabilir. Daha az işlem sunmayı düşünün.",
       "statsUnavailable": "İşlemler ölçülemedi. Yine de devam edebilirsiniz; sunucu gönderimde doğrulayacaktır."
-    }
+    },
+    "listColName": "Görünen ad",
+    "listColId": "Hizmet kimliği",
+    "listColVersion": "Sürüm",
+    "listColMode": "Çalışma modu",
+    "listColType": "Tür",
+    "listColVisibility": "Görünürlük",
+    "listColContext": "Bağlam",
+    "listColProtocolActions": "MCP protokolü / İşlemler"
   },
   "status": {
     "requestScoped": "İstek başına bağlantı",

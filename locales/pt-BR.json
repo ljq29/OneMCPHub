@@ -539,7 +539,15 @@
     "validationGraphQLOperationsRequired": "É necessário definir pelo menos uma operação.",
     "validationGraphQLOperationRequired": "A operação {{index}} requer um documento de consulta.",
     "validationGraphQLOperationPathRequired": "A operação {{index}} requer um caminho de arquivo.",
-    "graphqlLocalFilesRequireAdmin": "Somente administradores podem ler documentos GraphQL de arquivos locais."
+    "graphqlLocalFilesRequireAdmin": "Somente administradores podem ler documentos GraphQL de arquivos locais.",
+    "listColName": "Nome de exibição",
+    "listColId": "ID do serviço",
+    "listColVersion": "Versão",
+    "listColMode": "Modo de execução",
+    "listColType": "Tipo",
+    "listColVisibility": "Visibilidade",
+    "listColContext": "Contexto",
+    "listColProtocolActions": "Protocolo MCP / Ações"
   },
   "status": {
     "sleeping": "Em espera",

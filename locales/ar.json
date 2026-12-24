@@ -552,7 +552,15 @@
       "statsSummary": "الأدوات: {{toolCount}} · التعريفات: ~{{bytes}} · الرموز: ~{{tokens}}",
       "statsWarning": "قد تقترب هذه القائمة وحدها من حدود سياقات النموذج الشائعة أو تتجاوزها. فكّر في عرض عمليات أقل.",
       "statsUnavailable": "تعذّر قياس العمليات. يمكنك المتابعة؛ وسيتحقق الخادم منها عند إرسالها."
-    }
+    },
+    "listColName": "الاسم الظاهر",
+    "listColId": "معرّف الخدمة",
+    "listColVersion": "الإصدار",
+    "listColMode": "وضع التشغيل",
+    "listColType": "النوع",
+    "listColVisibility": "الظهور",
+    "listColContext": "السياق",
+    "listColProtocolActions": "بروتوكول MCP / إجراءات"
   },
   "status": {
     "requestScoped": "اتصال لكل طلب",

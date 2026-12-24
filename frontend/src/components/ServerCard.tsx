@@ -722,22 +722,36 @@ const ServerCard = ({
           className="hub-server-card-row cursor-pointer px-4 py-3 transition-colors hover:bg-[var(--hub-surface-hover)]"
           onClick={() => setExpanded(!expanded)}
         >
-          {/* Name + description */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <ChevronRight
-              size={12}
-              style={{
-                color: 'var(--hub-ink-3)',
-                transform: expanded ? 'rotate(90deg)' : 'none',
-                transition: 'transform 0.15s',
-                flexShrink: 0,
-              }}
-            />
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {/* Identity: status + name / alias / version / runtime mode */}
+          <div className="hub-server-card-id min-w-0">
+            <div className="hub-server-card-id-lead">
+              <ChevronRight
+                size={12}
+                style={{
+                  color: 'var(--hub-ink-3)',
+                  transform: expanded ? 'rotate(90deg)' : 'none',
+                  transition: 'transform 0.15s',
+                  flexShrink: 0,
+                }}
+              />
+              <div className="hub-server-card-status-slot">
+                {!server.requestScoped && server.config?.oauth?.identityMode === 'personal' ? null : (
+                  <ServerStatusDot
+                    status={server.status}
+                    enabled={server.enabled}
+                    startOnDemand={server.config?.startOnDemand === true}
+                    requestScoped={server.requestScoped}
+                    onAuthClick={handleOAuth}
+                    className="hub-server-card-status"
+                  />
+                )}
+              </div>
+            </div>
+            <div className="hub-server-card-id-lines min-w-0">
+              <div className="hub-server-card-id-grid">
                 <span
-                  className="hub-mono min-w-0 max-w-full truncate"
-                  title={server.config?.displayName ? `${server.config.displayName} (${server.name})` : server.name}
+                  className="hub-mono hub-server-card-id-name hub-truncate-tip"
+                  data-tip={server.config?.displayName ? `${server.config.displayName} (${server.name})` : server.name}
                   style={{
                     fontSize: 13.5,
                     color: enabled ? 'var(--hub-ink)' : 'var(--hub-ink-3)',
@@ -745,102 +759,121 @@ const ServerCard = ({
                 >
                   {server.config?.displayName || server.name}
                 </span>
-                {server.config?.displayName && server.config.displayName !== server.name && (
-                  <span className="hub-mono text-[11px] truncate" style={{ color: 'var(--hub-ink-3)' }}>
+                {server.config?.displayName && server.config.displayName !== server.name ? (
+                  <span
+                    className="hub-mono hub-server-card-id-alias hub-truncate-tip"
+                    data-tip={server.name}
+                  >
                     {server.name}
                   </span>
+                ) : (
+                  <span className="hub-server-card-id-alias" aria-hidden="true" />
                 )}
-                {displayedVersion && (
-                  <span
-                    className="hub-tag min-w-0"
-                    title={`${t(packageVersion ? 'server.packageVersion' : 'server.reportedVersion')}: ${displayedVersion}`}
-                    style={{ fontSize: 11 }}
-                  >
-                    <span className="truncate">v{displayedVersion}</span>
-                  </span>
+                <div className="hub-server-card-id-version">
+                  {displayedVersion && (
+                    <span
+                      className="hub-tag min-w-0"
+                      data-tip={`${t(packageVersion ? 'server.packageVersion' : 'server.reportedVersion')}: ${displayedVersion}`}
+                      style={{ fontSize: 11 }}
+                    >
+                      <span className="truncate">v{displayedVersion}</span>
+                    </span>
+                  )}
+                </div>
+                <div className="hub-server-card-id-mode">
+                  {isStdioServer &&
+                    (() => {
+                      const meta = {
+                        sandbox: {
+                          label: t('server.sandboxTag', '隔离沙箱'),
+                          title: t('server.sandboxTagTitle', '在 DinD 隔离沙箱容器中运行'),
+                          style: {} as React.CSSProperties,
+                          cls: 'hub-tag accent inline-flex items-center gap-1 flex-shrink-0',
+                        },
+                        general: {
+                          label: t('server.sandboxGeneralTag', '通用沙箱'),
+                          title: t('server.sandboxGeneralTagTitle', '在 DinD 通用沙箱容器中运行'),
+                          style: {
+                            color: 'var(--hub-accent)',
+                            borderColor: 'var(--hub-accent)',
+                          } as React.CSSProperties,
+                          cls: 'hub-tag inline-flex items-center gap-1 flex-shrink-0',
+                        },
+                        shared: {
+                          label: t('server.sandboxSharedTag', '共用容器'),
+                          title: t('server.sandboxSharedTagTitle', '在共用容器池（Pool）中运行'),
+                          style: {
+                            color: 'var(--hub-accent)',
+                            borderColor: 'var(--hub-accent)',
+                            borderStyle: 'dashed',
+                          } as React.CSSProperties,
+                          cls: 'hub-tag inline-flex items-center gap-1 flex-shrink-0',
+                        },
+                        local: {
+                          label: t('server.sandboxLocalTag', '本机容器'),
+                          title: t('server.sandboxLocalTagTitle', '在 mcphub 容器内本地运行'),
+                          style: {} as React.CSSProperties,
+                          cls: 'hub-tag muted inline-flex items-center gap-1 flex-shrink-0',
+                        },
+                      }[runtimeMode];
+                      const fbMap: Record<string, string> = {
+                        'pool-offline': t('server.fbPoolOffline', '共用池离线，已临时回退本机'),
+                        'pool-unconfigured': t('server.fbPoolUnconfigured', '未配置 GeneralSandbox，已回退本机'),
+                        staging: t('server.fbStaging', '文件暂存需在本地运行'),
+                        proxy: t('server.fbProxy', '代理配置需在本地运行'),
+                        'owner-grant': t('server.fbOwnerGrant', '权限授权需在本地运行'),
+                        'runtime-disabled': t('server.fbRuntimeDisabled', '容器运行模式未启用'),
+                      };
+                      const fbText = server.runtimeFallback ? fbMap[server.runtimeFallback] || server.runtimeFallback : undefined;
+                      return (
+                        <span
+                          className={meta.cls}
+                          style={{
+                            fontSize: 11,
+                            ...meta.style,
+                            ...(fbText ? { borderColor: 'var(--hub-warn, #d97706)' } : {}),
+                          }}
+                          data-tip={fbText ? `${meta.title} · ${fbText}` : meta.title}
+                        >
+                          {runtimeMode !== 'local' && <Box size={11} aria-hidden="true" />}
+                          {meta.label}
+                          {fbText ? ' *' : ''}
+                        </span>
+                      );
+                    })()}
+                </div>
+              </div>
+              <div className="hub-server-card-id-detail">
+                {!server.requestScoped && server.config?.oauth?.identityMode === 'personal' && (
+                  <PersonalOAuthControls serverName={server.name} enabled={enabled} />
                 )}
-                {supportsReinstall && server.updateAvailable && server.latestVersion && (
-                  <span
-                    className="hub-tag min-w-0"
-                    title={`${t('server.updateAvailable')}: ${server.latestVersion}`}
-                    style={{ fontSize: 11, color: 'var(--hub-warn)' }}
-                  >
-                    <span className="truncate">↑ {server.latestVersion}</span>
-                  </span>
+                {enabled && server.recovery && (
+                  <div className="text-xs" style={{ color: 'var(--hub-ink-3)' }}>
+                    <div>
+                      {server.recovery.nextAttemptAt
+                        ? t('server.retryScheduled', {
+                            time: new Date(server.recovery.nextAttemptAt).toLocaleTimeString(undefined, { hour12: false }),
+                          })
+                        : t('server.reconnecting')}
+                    </div>
+                    {server.recovery.lastAttemptAt && (
+                      <div>
+                        {t('server.lastRetry', {
+                          count: server.recovery.attempts,
+                          time: new Date(server.recovery.lastAttemptAt).toLocaleTimeString(undefined, { hour12: false }),
+                        })}
+                      </div>
+                    )}
+                  </div>
                 )}
-                {isMcpApp && (
-                  <span className="hub-tag accent flex-shrink-0" title={t('server.mcpApp')}>
-                    App
-                  </span>
-                )}
-                {isStdioServer &&
-                  (() => {
-                    const meta = {
-                      sandbox: {
-                        label: t('server.sandboxTag', '隔离沙箱'),
-                        title: t('server.sandboxTagTitle', '在 DinD 隔离沙箱容器中运行'),
-                        style: {} as React.CSSProperties,
-                        cls: 'hub-tag accent inline-flex items-center gap-1 flex-shrink-0',
-                      },
-                      general: {
-                        label: t('server.sandboxGeneralTag', '通用沙箱'),
-                        title: t('server.sandboxGeneralTagTitle', '在 DinD 通用沙箱容器中运行'),
-                        style: {
-                          color: 'var(--hub-accent)',
-                          borderColor: 'var(--hub-accent)',
-                        } as React.CSSProperties,
-                        cls: 'hub-tag inline-flex items-center gap-1 flex-shrink-0',
-                      },
-                      shared: {
-                        label: t('server.sandboxSharedTag', '共用容器'),
-                        title: t('server.sandboxSharedTagTitle', '在共用容器池（Pool）中运行'),
-                        style: {
-                          color: 'var(--hub-accent)',
-                          borderColor: 'var(--hub-accent)',
-                          borderStyle: 'dashed',
-                        } as React.CSSProperties,
-                        cls: 'hub-tag inline-flex items-center gap-1 flex-shrink-0',
-                      },
-                      local: {
-                        label: t('server.sandboxLocalTag', '本机容器'),
-                        title: t('server.sandboxLocalTagTitle', '在 mcphub 容器内本地运行'),
-                        style: {} as React.CSSProperties,
-                        cls: 'hub-tag muted inline-flex items-center gap-1 flex-shrink-0',
-                      },
-                    }[runtimeMode];
-                    const fbMap: Record<string, string> = {
-                      'pool-offline': t('server.fbPoolOffline', '共用池离线，已临时回退本机'),
-                      'pool-unconfigured': t('server.fbPoolUnconfigured', '未配置 GeneralSandbox，已回退本机'),
-                      staging: t('server.fbStaging', '文件暂存需在本地运行'),
-                      proxy: t('server.fbProxy', '代理配置需在本地运行'),
-                      'owner-grant': t('server.fbOwnerGrant', '权限授权需在本地运行'),
-                      'runtime-disabled': t('server.fbRuntimeDisabled', '容器运行模式未启用'),
-                    };
-                    const fbText = server.runtimeFallback ? fbMap[server.runtimeFallback] || server.runtimeFallback : undefined;
-                    return (
-                      <span
-                        className={meta.cls}
-                        style={{
-                          fontSize: 11,
-                          ...meta.style,
-                          ...(fbText ? { borderColor: 'var(--hub-warn, #d97706)' } : {}),
-                        }}
-                        title={fbText ? `${meta.title} · ${fbText}` : meta.title}
-                      >
-                        {runtimeMode !== 'local' && <Box size={11} aria-hidden="true" />}
-                        {meta.label}
-                        {fbText ? ' *' : ''}
-                      </span>
-                    );
-                  })()}
                 {server.error && (
-                  <div className="relative" ref={errorPopoverRef}>
+                  <div className="relative" ref={errorPopoverRef} style={{ alignSelf: 'flex-start' }}>
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         setShowErrorPopover((v) => !v);
                       }}
-                      className="text-[var(--hub-err)] hover:opacity-80"
+                      className="text-[var(--hub-err)] hover:opacity-80 inline-flex items-center"
                       aria-label={t('server.viewErrorDetails')}
                     >
                       <AlertCircle size={14} />
@@ -901,147 +934,130 @@ const ServerCard = ({
                     )}
                   </div>
                 )}
-              </div>
-              {(!!server.config?.credentialTemplate?.length || (isStdioServer && serverHasStagingAdapter)) && (
-                <div className="flex flex-wrap items-center gap-1" style={{ marginTop: 2 }}>
-                  {!!server.config?.credentialTemplate?.length && (
-                    <Link
-                      className="hub-tag text-xs"
-                      to={`/credentials?server=${encodeURIComponent(server.name)}`}
-                      onClick={(event) => event.stopPropagation()}
+                {supportsReinstall && server.updateAvailable && server.latestVersion && (
+                  <div className="flex flex-wrap gap-1">
+                    <span
+                      className="hub-tag min-w-0"
+                      data-tip={`${t('server.updateAvailable')}: ${server.latestVersion}`}
+                      style={{ fontSize: 11, color: 'var(--hub-warn)' }}
                     >
-                      {t('credentials.personalBadge')} · {t('credentials.manage')}
-                    </Link>
-                  )}
-                  {isStdioServer && serverHasStagingAdapter && (
-                    canManage ? (
-                      <button
-                        type="button"
-                        className="hub-tag accent inline-flex items-center gap-1 text-xs cursor-pointer"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onEdit(server, 'runtime');
-                        }}
-                        title={t('server.stagingTitle')}
+                      <span className="truncate">↑ {server.latestVersion}</span>
+                    </span>
+                  </div>
+                )}
+                {isMcpApp && (
+                  <div className="flex flex-wrap gap-1">
+                    <span className="hub-tag accent flex-shrink-0" data-tip={t('server.mcpApp')}>
+                      App
+                    </span>
+                  </div>
+                )}
+                {(!!server.config?.credentialTemplate?.length || (isStdioServer && serverHasStagingAdapter)) && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    {!!server.config?.credentialTemplate?.length && (
+                      <Link
+                        className="hub-tag text-xs"
+                        to={`/credentials?server=${encodeURIComponent(server.name)}`}
+                        onClick={(event) => event.stopPropagation()}
                       >
-                        <Package size={11} aria-hidden="true" />
-                        {t('server.stagingTitle')}: {serverStagingAdapter}
-                      </button>
-                    ) : (
-                      <span className="hub-tag accent inline-flex items-center gap-1 text-xs">
-                        <Package size={11} aria-hidden="true" />
-                        {t('server.stagingTitle')}: {serverStagingAdapter}
-                      </span>
-                    )
-                  )}
-                </div>
-              )}
-              {server.config?.description && (
-                <div
-                  className="text-[11.5px] truncate"
-                  style={{ color: 'var(--hub-ink-3)', marginTop: 1 }}
-                  title={server.config.description}
-                >
-                  {server.config.description}
-                </div>
-              )}
-              {resource && resource.runtime !== 'remote' && resource.memUsedMb !== undefined && (
-                <div style={{ marginTop: 2 }}>
-                  <span
-                    className="inline-flex items-center gap-1.5 hub-mono text-[11px]"
+                        {t('credentials.personalBadge')} · {t('credentials.manage')}
+                      </Link>
+                    )}
+                    {isStdioServer && serverHasStagingAdapter && (
+                      canManage ? (
+                        <button
+                          type="button"
+                          className="hub-tag accent inline-flex items-center gap-1 text-xs cursor-pointer"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onEdit(server, 'runtime');
+                          }}
+                          title={t('server.stagingTitle')}
+                        >
+                          <Package size={11} aria-hidden="true" />
+                          {t('server.stagingTitle')}: {serverStagingAdapter}
+                        </button>
+                      ) : (
+                        <span className="hub-tag accent inline-flex items-center gap-1 text-xs">
+                          <Package size={11} aria-hidden="true" />
+                          {t('server.stagingTitle')}: {serverStagingAdapter}
+                        </span>
+                      )
+                    )}
+                  </div>
+                )}
+                {server.config?.description && (
+                  <div
+                    className="text-[11.5px] truncate hub-truncate-tip"
                     style={{ color: 'var(--hub-ink-3)' }}
-                    title={t('server.resourcePillTitle', {
-                      defaultValue: '内存 {{used}} / {{limit}} MiB · CPU {{cpu}}% · 进程 {{pids}}',
-                      used: resource.memUsedMb,
-                      limit: resource.memLimitMb ?? '—',
-                      cpu: resource.cpuPct ?? '—',
-                      pids: resource.pids ?? '—',
-                    })}
+                    data-tip={server.config.description}
                   >
-                    <MemoryBar
-                      pct={
-                        resource.memLimitMb && resource.memLimitMb > 0
-                          ? (resource.memUsedMb / resource.memLimitMb) * 100
-                          : 0
-                      }
-                      width={48}
-                      tone={
-                        resource.memLimitMb && resource.memUsedMb / resource.memLimitMb > 0.8
-                          ? 'warn'
-                          : 'ok'
-                      }
-                    />
-                    <span style={{ color: 'var(--hub-ink-2)' }}>
-                      {Math.round(resource.memUsedMb)} / {resource.memLimitMb ?? '—'} MiB
-                    </span>
-                    {resource.cpuPct !== undefined && <span>· {resource.cpuPct}% CPU</span>}
-                  </span>
-                </div>
-              )}
-              {getServerTagList(server).length > 0 && (
-                <div className="flex flex-wrap gap-1" style={{ marginTop: 3 }}>
-                  {getServerTagList(server).map((tag) => (
-                    <span key={tag} className="hub-tag text-[11px]">
-                      {tag}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {serverLinks.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 3 }}>
-                  {serverLinks.map(({ key, href, label, Icon }) => (
-                    <a
-                      key={key}
-                      className="inline-flex items-center gap-1 text-[11.5px] hover:underline"
-                      style={{ color: 'var(--hub-ink-2)' }}
-                      href={href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={href}
-                      onClick={(event) => event.stopPropagation()}
-                    >
-                      <Icon size={11} aria-hidden="true" />
-                      {label}
-                    </a>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Status */}
-          <div className={`hub-server-card-status-cell min-w-0${enabled && server.recovery ? ' hub-server-card-recovering' : ''}`}>
-            {!server.requestScoped && server.config?.oauth?.identityMode === 'personal' ? (
-              <PersonalOAuthControls serverName={server.name} enabled={enabled} />
-            ) : (
-              <ServerStatusDot
-                status={server.status}
-                enabled={server.enabled}
-                startOnDemand={server.config?.startOnDemand === true}
-                requestScoped={server.requestScoped}
-                onAuthClick={handleOAuth}
-                className="hub-server-card-status"
-              />
-            )}
-            {enabled && server.recovery && (
-              <div className="text-xs mt-1" style={{ color: 'var(--hub-ink-3)', maxWidth: 160 }}>
-                <div>
-                  {server.recovery.nextAttemptAt
-                    ? t('server.retryScheduled', {
-                        time: new Date(server.recovery.nextAttemptAt).toLocaleTimeString(undefined, { hour12: false }),
-                      })
-                    : t('server.reconnecting')}
-                </div>
-                {server.recovery.lastAttemptAt && (
+                    {server.config.description}
+                  </div>
+                )}
+                {resource && resource.runtime !== 'remote' && resource.memUsedMb !== undefined && (
                   <div>
-                    {t('server.lastRetry', {
-                      count: server.recovery.attempts,
-                      time: new Date(server.recovery.lastAttemptAt).toLocaleTimeString(undefined, { hour12: false }),
-                    })}
+                    <span
+                      className="inline-flex items-center gap-1.5 hub-mono text-[11px]"
+                      style={{ color: 'var(--hub-ink-3)' }}
+                      data-tip={t('server.resourcePillTitle', {
+                        defaultValue: '内存 {{used}} / {{limit}} MiB · CPU {{cpu}}% · 进程 {{pids}}',
+                        used: resource.memUsedMb,
+                        limit: resource.memLimitMb ?? '—',
+                        cpu: resource.cpuPct ?? '—',
+                        pids: resource.pids ?? '—',
+                      })}
+                    >
+                      <MemoryBar
+                        pct={
+                          resource.memLimitMb && resource.memLimitMb > 0
+                            ? (resource.memUsedMb / resource.memLimitMb) * 100
+                            : 0
+                        }
+                        width={48}
+                        tone={
+                          resource.memLimitMb && resource.memUsedMb / resource.memLimitMb > 0.8
+                            ? 'warn'
+                            : 'ok'
+                        }
+                      />
+                      <span style={{ color: 'var(--hub-ink-2)' }}>
+                        {Math.round(resource.memUsedMb)} / {resource.memLimitMb ?? '—'} MiB
+                      </span>
+                      {resource.cpuPct !== undefined && <span>· {resource.cpuPct}% CPU</span>}
+                    </span>
+                  </div>
+                )}
+                {getServerTagList(server).length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {getServerTagList(server).map((tag) => (
+                      <span key={tag} className="hub-tag text-[11px]">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {serverLinks.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {serverLinks.map(({ key, href, label, Icon }) => (
+                      <a
+                        key={key}
+                        className="inline-flex items-center gap-1 text-[11.5px] hover:underline"
+                        style={{ color: 'var(--hub-ink-2)' }}
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={href}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <Icon size={11} aria-hidden="true" />
+                        {label}
+                      </a>
+                    ))}
                   </div>
                 )}
               </div>
-            )}
+            </div>
           </div>
 
           {/* Transport */}
@@ -1049,24 +1065,12 @@ const ServerCard = ({
             {server.config?.type ? (
               <span
                 className="hub-tag hub-server-card-transport-tag"
-                title={transportLabel(t, server.config.type) ?? undefined}
+                data-tip={transportLabel(t, server.config.type) ?? undefined}
               >
                 {transportLabel(t, server.config.type)}
               </span>
             ) : (
               <span style={{ color: 'var(--hub-ink-3)', fontSize: 12 }}>—</span>
-            )}
-            {!server.requestScoped &&
-              server.config?.type !== 'openapi' &&
-              server.config?.type !== 'graphql' && (
-              <span className="hub-server-card-protocol" title={t('server.protocolVersion')}>
-                MCP Ver:{' '}
-                {enabled && server.status === 'connected' && server.protocolVersion ? (
-                  <span className="whitespace-nowrap">{server.protocolVersion}</span>
-                ) : (
-                  t('server.protocolVersionUnknown')
-                )}
-              </span>
             )}
           </div>
 
@@ -1106,7 +1110,7 @@ const ServerCard = ({
               <span
                 key={key}
                 className={`hub-server-capability-stat hub-mono hub-num ${isEmpty ? 'is-empty' : ''} ${hasNew ? 'has-new' : ''}`}
-                title={
+                data-tip={
                   hasNew
                     ? `${label}: ${enabledCount}/${total} · ${t('server.newToolsCount', { count: newTools.length })}`
                     : `${label}: ${enabledCount}/${total}`
@@ -1126,7 +1130,7 @@ const ServerCard = ({
           {cost && cost.connected ? (
             <span
               className="hub-server-capability-stat hub-mono hub-num"
-              title={`${t('cost.exposed')} ${cost.exposed} / ${t('cost.gross')} ${cost.gross} · ${t('cost.estimate')}`}
+              data-tip={`${t('cost.exposed')} ${cost.exposed} / ${t('cost.gross')} ${cost.gross} · ${t('cost.estimate')}`}
             >
               <span className="text-[var(--hub-ink-3)]">Σ</span>
               <span className="hub-server-capability-value">
@@ -1134,7 +1138,7 @@ const ServerCard = ({
               </span>
             </span>
           ) : cost ? (
-            <span className="hub-server-capability-stat hub-mono is-empty" title={t('cost.notConnected')}>
+            <span className="hub-server-capability-stat hub-mono is-empty" data-tip={t('cost.notConnected')}>
               <span className="hub-server-capability-value">—</span>
             </span>
           ) : null}
@@ -1160,8 +1164,21 @@ const ServerCard = ({
             </LoadingControl>
           </div>
 
-          {/* Menu */}
-          <div className="relative" ref={menuRef}>
+          {/* Actions: MCP protocol version + more menu */}
+          <div className="hub-server-card-actions">
+            {!server.requestScoped &&
+              server.config?.type !== 'openapi' &&
+              server.config?.type !== 'graphql' && (
+              <span className="hub-server-card-protocol hub-server-card-protocol-right" data-tip={t('server.protocolVersion')}>
+                MCP Ver:{' '}
+                {enabled && server.status === 'connected' && server.protocolVersion ? (
+                  <span className="whitespace-nowrap">{server.protocolVersion}</span>
+                ) : (
+                  t('server.protocolVersionUnknown')
+                )}
+              </span>
+            )}
+            <div className="relative" ref={menuRef}>
             {canManage && (
               <button
                 className="hub-icon-btn"
@@ -1278,6 +1295,7 @@ const ServerCard = ({
                 </button>
               </div>
             )}
+            </div>
           </div>
         </div>
 

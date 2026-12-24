@@ -596,7 +596,15 @@
     "fbOwnerGrant": "Owner permission grant requires local execution",
     "fbRuntimeDisabled": "Container runtime is disabled",
     "resourceOverviewContainerBadge": "Containers",
-    "resourceOverviewLocalBadge": "Local"
+    "resourceOverviewLocalBadge": "Local",
+    "listColName": "Display name",
+    "listColId": "Service ID",
+    "listColVersion": "Version",
+    "listColMode": "Runtime mode",
+    "listColType": "Type",
+    "listColVisibility": "Visibility",
+    "listColContext": "Context",
+    "listColProtocolActions": "MCP Ver / Actions"
   },
   "status": {
     "requestScoped": "Per-request connection",

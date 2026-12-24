@@ -14,6 +14,7 @@ import JSONImportForm from '@/components/JSONImportForm';
 import QuickPasteModal from '@/components/QuickPasteModal';
 import Pagination from '@/components/ui/Pagination';
 import { Select } from '@/components/ui/Select';
+import OverflowTipHost from '@/components/ui/OverflowTipHost';
 import { useServerData } from '@/hooks/useServerData';
 import { useRuntimeSettings } from '@/hooks/useSettingsData';
 import { useToolBaselines } from '@/hooks/useNewTools';
@@ -251,6 +252,7 @@ const ServersPage: React.FC = () => {
 
   return (
     <div>
+      <OverflowTipHost />
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
         <div>
@@ -473,6 +475,25 @@ const ServersPage: React.FC = () => {
       ) : (
         <>
           <div className="@container flex flex-col">
+            <div className="hub-server-card-row hub-server-list-head" aria-hidden="true">
+              <div className="hub-server-list-head-lead">
+                <span className="hub-server-list-head-status">{t('server.status')}</span>
+                <div className="hub-server-list-head-grid">
+                  <span>{t('server.listColName')}</span>
+                  <span>{t('server.listColId')}</span>
+                  <span>{t('server.listColVersion')}</span>
+                  <span>{t('server.listColMode')}</span>
+                </div>
+              </div>
+              <span>{t('server.listColType')}</span>
+              <span>{t('server.listColVisibility')}</span>
+              <span>{t('server.tools')}</span>
+              <span>{t('server.prompts')}</span>
+              <span>{t('nav.resources')}</span>
+              <span>{t('server.listColContext')}</span>
+              <span />
+              <span className="hub-server-list-head-protocol">{t('server.listColProtocolActions')}</span>
+            </div>
             {visibleServers.map((server) => (
               <ServerCard
                 key={server.name}

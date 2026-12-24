@@ -596,7 +596,15 @@
     "fbOwnerGrant": "权限授权需在本地运行",
     "fbRuntimeDisabled": "容器运行模式未启用",
     "resourceOverviewContainerBadge": "容器",
-    "resourceOverviewLocalBadge": "本机"
+    "resourceOverviewLocalBadge": "本机",
+    "listColName": "显示名称",
+    "listColId": "服务标识",
+    "listColVersion": "版本",
+    "listColMode": "运行模式",
+    "listColType": "类型",
+    "listColVisibility": "可见范围",
+    "listColContext": "上下文",
+    "listColProtocolActions": "MCP 协议 / 操作"
   },
   "status": {
     "requestScoped": "按请求连接",
