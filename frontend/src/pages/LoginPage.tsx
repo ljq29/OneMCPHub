@@ -251,7 +251,7 @@ const LoginPage: React.FC = () => {
       {/* Top-end controls (top-right in LTR, top-left in RTL) */}
       <div className="absolute top-3 end-4 z-20 flex items-center gap-1">
         <a
-          href="https://github.com/samanhappy/mcphub"
+          href="https://github.com/ljq29/OneMCPHub"
           target="_blank"
           rel="noopener noreferrer"
           className="hub-icon-btn"

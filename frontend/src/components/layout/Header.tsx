@@ -109,7 +109,7 @@ const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
 
       <div className="ms-auto flex items-center gap-1 shrink-0">
         <a
-          href="https://github.com/samanhappy/mcphub"
+          href="https://github.com/ljq29/OneMCPHub"
           target="_blank"
           rel="noopener noreferrer"
           className="hub-icon-btn"
