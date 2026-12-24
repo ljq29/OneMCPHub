@@ -7,6 +7,8 @@ import {
   ClipboardList,
   FileText,
   LayoutGrid,
+  Link2,
+  Layers,
   MessageSquare,
   Puzzle,
   Route as RouteIcon,
@@ -41,6 +43,8 @@ interface SidebarProps {
 
 const SIDEBAR_ICON_MAP: Partial<Record<NavIconId, React.ReactNode>> = {
   dashboard: <LayoutGrid className="h-4 w-4" aria-hidden="true" />,
+  endpoints: <Link2 className="h-4 w-4" aria-hidden="true" />,
+  aggregates: <Layers className="h-4 w-4" aria-hidden="true" />,
   servers: <ServerIcon className="h-4 w-4" aria-hidden="true" />,
   groups: <RouteIcon className="h-4 w-4" aria-hidden="true" />,
   market: <Store className="h-4 w-4" aria-hidden="true" />,
@@ -159,7 +163,7 @@ const Sidebar: React.FC<SidebarProps> = ({ collapsed, mobileOpen = false, onClos
             'group flex items-center gap-2.5 rounded-md text-[13.5px] transition-colors',
             isCompact ? 'justify-center px-2 py-2' : 'px-2.5 py-1.5',
             isActive
-              ? 'bg-[var(--hub-surface)] font-medium text-[var(--hub-ink)] ring-1 ring-inset ring-[var(--hub-line)]'
+              ? 'bg-[var(--hub-accent)] font-semibold text-white'
               : 'text-[var(--hub-ink-2)] hover:bg-[var(--hub-surface-hover)] hover:text-[var(--hub-ink)]',
           ].join(' ')
         }
@@ -169,7 +173,7 @@ const Sidebar: React.FC<SidebarProps> = ({ collapsed, mobileOpen = false, onClos
             <span
               className={
                 isActive
-                  ? 'text-[var(--hub-ink)] flex-shrink-0'
+                  ? 'text-white flex-shrink-0'
                   : 'text-[var(--hub-ink-3)] group-hover:text-[var(--hub-ink-2)] flex-shrink-0'
               }
             >

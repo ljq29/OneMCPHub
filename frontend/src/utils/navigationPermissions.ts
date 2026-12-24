@@ -50,6 +50,9 @@ const anyCapability = (
 export const canViewServers = (user: NavigationUser, capabilities?: CapabilityMap | null): boolean =>
   Boolean(user) && (Boolean(user?.isAdmin) || anyCapability(capabilities, ['server.list']));
 
+export const canViewMcpRegistry = (user: NavigationUser): boolean =>
+  Boolean(user?.isAdmin);
+
 export const canViewGroups = (user: NavigationUser, capabilities?: CapabilityMap | null): boolean =>
   Boolean(user) && (Boolean(user?.isAdmin) || anyCapability(capabilities, ['group.read']));
 

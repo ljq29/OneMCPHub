@@ -14,6 +14,7 @@ import {
   canViewPrompts,
   canViewResources,
   canViewServers,
+  canViewMcpRegistry,
   canViewSystemLogs,
   type NavigationUser,
 } from './navigationPermissions';
@@ -23,6 +24,8 @@ export type NavSectionId = 'workspace' | 'capabilities' | 'system';
 
 export type NavIconId =
   | 'dashboard'
+  | 'endpoints'
+  | 'aggregates'
   | 'servers'
   | 'groups'
   | 'market'
@@ -42,6 +45,7 @@ export type NavIconId =
 
 export type NavAccessRule =
   | 'authenticated'
+  | 'viewMcpRegistry'
   | 'viewServers'
   | 'viewGroups'
   | 'viewMarket'
@@ -109,18 +113,24 @@ export const SIDEBAR_SECTIONS: NavSectionMeta[] = [
       {
         id: 'servers',
         path: '/servers',
-        labelKey: 'nav.servers',
+        labelKey: 'nav.mcpRegistry',
         icon: 'servers',
-        access: 'viewServers',
+        access: 'viewMcpRegistry',
         badgeKey: 'servers',
       },
       {
-        id: 'groups',
-        path: '/groups',
-        labelKey: 'nav.groups',
-        icon: 'groups',
-        access: 'viewGroups',
-        badgeKey: 'groups',
+        id: 'endpoints',
+        path: '/mcp-endpoints',
+        labelKey: 'nav.mcpEndpoints',
+        icon: 'endpoints',
+        access: 'authenticated',
+      },
+      {
+        id: 'aggregates',
+        path: '/mcp-aggregates',
+        labelKey: 'nav.mcpAggregates',
+        icon: 'aggregates',
+        access: 'authenticated',
       },
       {
         id: 'market',
@@ -235,6 +245,8 @@ export const canAccessNavRule = (rule: NavAccessRule, context: NavAccessContext)
   switch (rule) {
     case 'authenticated':
       return true;
+    case 'viewMcpRegistry':
+      return canViewMcpRegistry(context.user);
     case 'viewServers':
       return canViewServers(context.user, context.capabilities);
     case 'viewGroups':

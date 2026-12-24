@@ -73,7 +73,8 @@ export const ANCHORABLE_EXTENSION_NAV_ITEMS: ReadonlyMap<string, FrontendExtensi
   new Map([
     ['dashboard', 'workspace'],
     ['servers', 'workspace'],
-    ['groups', 'workspace'],
+    ['endpoints', 'workspace'],
+    ['aggregates', 'workspace'],
     ['market', 'workspace'],
     ['prompts', 'capabilities'],
     ['resources', 'capabilities'],

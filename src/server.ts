@@ -50,7 +50,7 @@ import { initOAuthServer } from './services/oauthServerService.js';
 import { safeStringify } from './utils/serialization.js';
 import { resolveTrustProxySetting } from './utils/proxyTrust.js';
 import { resolveCorsOrigin } from './utils/corsOrigin.js';
-import { setFrontendDistPath } from './utils/frontendShell.js';
+import { setFrontendDistPath, getFrontendDistPath } from './utils/frontendShell.js';
 import http from 'http';
 import type { Socket } from 'net';
 import { mcpConnectionRateLimiter, spaPageRateLimiter } from './utils/rateLimit.js';
@@ -58,6 +58,7 @@ import { closeHttpServer } from './utils/serverShutdown.js';
 import { formatBoundAddress, listenOnAddress, resolveDisplayHost } from './utils/listenAddress.js';
 import { exitAfterBindFailure } from './utils/bindFailureExit.js';
 import { logger } from './utils/logger.js';
+import { findPersonalGroupForRoute } from './services/personalSpaceService.js';
 import { closeAdminMcpHandler, handleAdminMcpRequest } from './services/adminMcp/handler.js';
 import { ADMIN_MCP_PATH } from './services/adminMcp/settings.js';
 
@@ -187,6 +188,102 @@ export class AppServer {
       const upstreamInitialization = initUpstreamServers()
         .then(async () => {
           logger.log('MCP server initialized successfully');
+
+          // Namespaced endpoints and browser-accessible /setup pages (mounted before legacy wildcards).
+          const serveSetupPage = (req: express.Request, res: express.Response): void => {
+            const acceptsHtml = String(req.headers.accept || '').includes('text/html');
+            const dir = getFrontendDistPath() || this.frontendPath;
+            if (acceptsHtml && dir && fs.existsSync(path.join(dir, 'index.html'))) {
+              const shell = fs
+                .readFileSync(path.join(dir, 'index.html'), 'utf8')
+                .replace(/(["'])\.\/assets\//g, `$1${this.basePath}/assets/`);
+              res.type('html').send(shell);
+              return;
+            }
+            if (acceptsHtml) {
+              const prefix = `${this.basePath}/login`;
+              res.redirect(`${prefix}?returnUrl=${encodeURIComponent(req.originalUrl)}`);
+              return;
+            }
+            res.status(401).json({ success: false, message: 'Authentication required: sign in to view the MCP Setup page' });
+          };
+
+          this.app.get(`${this.basePath}/mcp/single/:serverName/setup`, spaPageRateLimiter, serveSetupPage);
+          this.app.get(`${this.basePath}/mcp/group/:ownerName/:groupSlug/setup`, spaPageRateLimiter, serveSetupPage);
+          this.app.get(`${this.basePath}/mcp/smart/:smartKey/setup`, spaPageRateLimiter, serveSetupPage);
+          this.app.get(`${this.basePath}/mcp/all/setup`, spaPageRateLimiter, serveSetupPage);
+
+          const handlePersonalGroupNamespace = async (
+            req: express.Request,
+            res: express.Response,
+            next: express.NextFunction,
+          ): Promise<void> => {
+            try {
+              const ownerName = String(req.params.ownerName || '');
+              const groupSlug = String(req.params.groupSlug || '');
+              const resolved = await findPersonalGroupForRoute(ownerName, groupSlug);
+              if (!resolved) {
+                res.status(404).json({ success: false, message: 'Personal group endpoint not found' });
+                return;
+              }
+              if (!resolved.enabled) {
+                res.status(403).json({ success: false, message: 'Personal group endpoint is disabled by its owner' });
+                return;
+              }
+              req.params.group = resolved.group.name;
+              next();
+            } catch (error) {
+              logger.error('Failed to resolve personal group route:', error);
+              next(error);
+            }
+          };
+
+          const handleSingleServerNamespace = (req: express.Request, _res: express.Response, next: express.NextFunction): void => {
+            req.params.group = String(req.params.serverName || '');
+            next();
+          };
+          const handleSmartNamespace = (req: express.Request, _res: express.Response, next: express.NextFunction): void => {
+            const key = String(req.params.smartKey || '$smart');
+            req.params.group = key === '$smart' ? '$smart' : key;
+            next();
+          };
+          const handleAllNamespace = (req: express.Request, _res: express.Response, next: express.NextFunction): void => {
+            delete req.params.group;
+            next();
+          };
+
+          const namespaceMounts: Array<{ path: string; middleware: express.RequestHandler }> = [
+            { path: `${this.basePath}/mcp/group/:ownerName/:groupSlug`, middleware: handlePersonalGroupNamespace },
+            { path: `${this.basePath}/mcp/single/:serverName`, middleware: handleSingleServerNamespace },
+            { path: `${this.basePath}/mcp/smart/:smartKey`, middleware: handleSmartNamespace },
+            { path: `${this.basePath}/mcp/all`, middleware: handleAllNamespace },
+          ];
+          for (const mount of namespaceMounts) {
+            this.app.post(
+              mount.path,
+              mcpConnectionRateLimiter,
+              mount.middleware,
+              smartRoutingPathMiddleware,
+              sseUserContextMiddleware,
+              handleMcpPostRequest,
+            );
+            this.app.get(
+              mount.path,
+              mcpConnectionRateLimiter,
+              mount.middleware,
+              smartRoutingPathMiddleware,
+              sseUserContextMiddleware,
+              handleMcpOtherRequest,
+            );
+            this.app.delete(
+              mount.path,
+              mcpConnectionRateLimiter,
+              mount.middleware,
+              smartRoutingPathMiddleware,
+              sseUserContextMiddleware,
+              handleMcpOtherRequest,
+            );
+          }
 
           // Original routes (global and group-based)
           this.app.get(

@@ -60,7 +60,8 @@ const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const returnUrl = useMemo(() => {
     const params = new URLSearchParams(location.search);
-    return sanitizeReturnUrl(params.get('returnUrl'));
+    const stateFrom = (location.state as { from?: string } | null)?.from || null;
+    return sanitizeReturnUrl(params.get('returnUrl') || stateFrom);
   }, [location.search]);
 
   const isServerUnavailableError = useCallback((message?: string) => {

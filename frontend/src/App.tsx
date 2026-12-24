@@ -17,11 +17,10 @@ import {
   canManageUsers,
   canViewActivity,
   canViewAudit,
-  canViewGroups,
   canViewMarket,
   canViewPrompts,
   canViewResources,
-  canViewServers,
+  canViewMcpRegistry,
   canViewSystemLogs,
 } from './utils/navigationPermissions';
 
@@ -30,7 +29,9 @@ const OAuthConsentPage = lazy(() => import('./pages/OAuthConsentPage'));
 const DashboardPage = lazy(() => import('./pages/Dashboard'));
 const CredentialsPage = lazy(() => import('./pages/CredentialsPage'));
 const ServersPage = lazy(() => import('./pages/ServersPage'));
-const GroupsPage = lazy(() => import('./pages/GroupsPage'));
+const McpEndpointsPage = lazy(() => import('./pages/McpEndpointsPage'));
+const McpAggregatesPage = lazy(() => import('./pages/McpAggregatesPage'));
+const SetupPage = lazy(() => import('./pages/SetupPage'));
 const UsersPage = lazy(() => import('./pages/UsersPage'));
 const OAuthApprovalsPage = lazy(() => import('./pages/OAuthApprovalsPage'));
 const PasskeysPage = lazy(() => import('./pages/PasskeysPage'));
@@ -92,12 +93,17 @@ function App() {
                         <Route path="/oauth-applications" element={<OAuthApprovalsPage />} />
                         <Route path="/passkeys" element={<PasskeysPage />} />
                         <Route path="/credentials" element={<CredentialsPage />} />
-                        <Route element={<ProtectedRoute canAccess={canViewServers} waitForCapabilities={false} />}>
+                        <Route element={<ProtectedRoute canAccess={canViewMcpRegistry} waitForCapabilities={false} />}>
                           <Route path="/servers" element={<ServersPage />} />
                         </Route>
-                        <Route element={<ProtectedRoute canAccess={canViewGroups} waitForCapabilities={false} />}>
-                          <Route path="/groups" element={<GroupsPage />} />
-                        </Route>
+                        <Route path="/mcp-endpoints" element={<McpEndpointsPage />} />
+                        <Route path="/mcp-aggregates" element={<McpAggregatesPage />} />
+                        <Route path="/groups" element={<Navigate to="/mcp-aggregates" replace />} />
+                        <Route path="/setup" element={<SetupPage />} />
+                        <Route path="/mcp/single/:serverName/setup" element={<SetupPage />} />
+                        <Route path="/mcp/group/:ownerName/:groupSlug/setup" element={<SetupPage />} />
+                        <Route path="/mcp/smart/:smartKey/setup" element={<SetupPage />} />
+                        <Route path="/mcp/all/setup" element={<SetupPage />} />
                         <Route element={<ProtectedRoute canAccess={canViewPrompts} waitForCapabilities={false} />}>
                           <Route path="/prompts" element={<PromptsPage />} />
                         </Route>

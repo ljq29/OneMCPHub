@@ -801,7 +801,10 @@
     "capabilities": "القدرات",
     "system": "النظام",
     "account": "الحساب",
-    "breadcrumb": "مسار التنقل"
+    "breadcrumb": "مسار التنقل",
+    "mcpRegistry": "MCP Registry",
+    "mcpEndpoints": "MCP Endpoints",
+    "mcpAggregates": "MCP Aggregates"
   },
   "header": {
     "github": "مستودع GitHub",
@@ -2321,5 +2324,15 @@
     "deleteError": "تعذّر حذف مجموعة المستخدمين",
     "membersFetchError": "تعذّر جلب أعضاء مجموعة المستخدمين",
     "membersSaveError": "تعذّر حفظ أعضاء مجموعة المستخدمين"
+  },
+  "mcpSpace": {
+    "endpointsTitle": "MCP Endpoints",
+    "aggregatesTitle": "MCP Aggregates",
+    "endpointsDesc": "Per-server endpoints (/mcp/single/…). Personal subscription toggles control whether a server is included in your default group /mcp/group/{{user}}/default.",
+    "aggregatesDesc": "Only groups you created yourself (owner = {{user}}) appear here under /mcp/group/{{user}}/<group>. Global groups are never modified.",
+    "gotoAggregates": "Go to MCP Aggregates",
+    "newPersonalGroup": "New Personal Group",
+    "personalSwitchHint": "Personal subscription toggles only change your own subscription set and never start or stop global server processes. Global process toggles live on MCP Registry (admin only).",
+    "searchEndpointPlaceholder": "Search server name or tag…"
   }
 }

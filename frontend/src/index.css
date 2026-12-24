@@ -12,18 +12,20 @@
 /* ----- redesign tokens (hairline borders, Linear-style density) ----- */
 :root {
   color-scheme: light;
-  --hub-bg: oklch(0.985 0.002 250);
-  --hub-bg-2: oklch(0.975 0.002 250);
+  --hub-bg: #fafaf9;
+  --hub-bg-2: #f4f2ef;
   --hub-surface: #ffffff;
-  --hub-surface-hover: oklch(0.97 0.003 250);
-  --hub-switch-track-on: oklch(0.3 0.004 250);
-  --hub-ink: oklch(0.18 0.01 250);
-  --hub-ink-2: oklch(0.42 0.01 250);
-  --hub-ink-3: oklch(0.6 0.01 250);
-  --hub-line: oklch(0.92 0.004 250);
-  --hub-line-2: oklch(0.96 0.003 250);
-  --hub-accent: oklch(0.55 0.15 250);
-  --hub-accent-soft: oklch(0.95 0.04 250);
+  --hub-surface-hover: #f7f5f2;
+  --hub-switch-track-on: #a56138;
+  --hub-ink: #1c1917;
+  --hub-ink-2: #57534e;
+  --hub-ink-3: #8c857e;
+  --hub-line: #eae6e1;
+  --hub-line-2: #f1ede8;
+  --hub-accent: #a56138;
+  --hub-accent-hover: #8e502d;
+  --hub-accent-soft: #f6efeb;
+  --hub-card-radius: 14px;
   --hub-ok: oklch(0.66 0.15 145);
   --hub-warn: oklch(0.78 0.13 80);
   --hub-err: oklch(0.62 0.18 25);
@@ -32,24 +34,27 @@
 
 .dark {
   color-scheme: dark;
-  --hub-bg: oklch(0.18 0.005 250);
-  --hub-bg-2: oklch(0.21 0.005 250);
-  --hub-surface: oklch(0.22 0.005 250);
-  --hub-surface-hover: oklch(0.25 0.005 250);
-  --hub-switch-track-on: oklch(0.86 0.004 250);
-  --hub-ink: oklch(0.97 0.005 250);
-  --hub-ink-2: oklch(0.78 0.005 250);
-  --hub-ink-3: oklch(0.55 0.005 250);
-  --hub-line: oklch(0.3 0.005 250);
-  --hub-line-2: oklch(0.26 0.005 250);
-  --hub-accent-soft: oklch(0.32 0.06 250);
+  --hub-bg: #1e1c1a;
+  --hub-bg-2: #2b2825;
+  --hub-surface: #262320;
+  --hub-surface-hover: #322e2a;
+  --hub-switch-track-on: #d1845c;
+  --hub-ink: #f0ece6;
+  --hub-ink-2: #c8c1b8;
+  --hub-ink-3: #8f887f;
+  --hub-line: #3d3934;
+  --hub-line-2: #312d29;
+  --hub-accent: #d1845c;
+  --hub-accent-hover: #dc936e;
+  --hub-accent-soft: #3d2e25;
 }
 
 /* Hairline border + crisp surfaces */
 .hub-card {
   background: var(--hub-surface);
   border: 1px solid var(--hub-line);
-  border-radius: 10px;
+  border-radius: var(--hub-card-radius, 14px);
+  box-shadow: 0 12px 28px -18px rgba(165, 97, 56, 0.12);
 }
 .hub-skeleton {
   border-radius: 5px;
@@ -343,18 +348,20 @@
   cursor: not-allowed;
 }
 .hub-btn.primary {
-  background: var(--hub-ink);
-  color: var(--hub-bg);
-  border-color: var(--hub-ink);
+  background: var(--hub-accent);
+  color: #ffffff;
+  border-color: var(--hub-accent);
 }
 .hub-btn.primary:hover {
-  background: oklch(0.28 0.01 250);
+  background: var(--hub-accent-hover);
+  border-color: var(--hub-accent-hover);
 }
 .dark .hub-btn.primary {
-  color: oklch(0.18 0.005 250);
+  color: #23160f;
 }
 .dark .hub-btn.primary:hover {
-  background: oklch(0.92 0.005 250);
+  background: var(--hub-accent-hover);
+  border-color: var(--hub-accent-hover);
 }
 .hub-btn.ghost {
   border-color: transparent;

@@ -29,6 +29,16 @@ import {
   updateUserCredential,
 } from '../controllers/credentialBindingController.js';
 import express from 'express';
+import {
+  getMySpaceHandler,
+  updateMySubscriptionsHandler,
+  updateMySmartHandler,
+  createMyGroupHandler,
+  updateMyGroupHandler,
+  deleteMyGroupHandler,
+  listMyServerEndpointsHandler,
+  testMyEndpointHandler,
+} from '../controllers/personalSpaceController.js';
 import { maxMcpEventBytes } from '../services/mcpEventWebhook.js';
 import { check } from 'express-validator';
 import config from '../config/index.js';
@@ -689,6 +699,16 @@ export const initRoutes = async (app: express.Application): Promise<void> => {
   );
 
   // Group management routes
+  // Personal space endpoints (MCP端点 personal subscriptions & MCP聚合 personal groups)
+  authenticatedRouter.get('/me/space', getMySpaceHandler);
+  authenticatedRouter.put('/me/subscriptions', updateMySubscriptionsHandler);
+  authenticatedRouter.put('/me/smart', updateMySmartHandler);
+  authenticatedRouter.get('/me/endpoints', listMyServerEndpointsHandler);
+  authenticatedRouter.post('/me/endpoints/test', testMyEndpointHandler);
+  authenticatedRouter.post('/me/groups', createMyGroupHandler);
+  authenticatedRouter.put('/me/groups/:id', updateMyGroupHandler);
+  authenticatedRouter.delete('/me/groups/:id', deleteMyGroupHandler);
+
   authenticatedRouter.get('/groups', requireManagementPermission('group.read'), getGroups);
   authenticatedRouter.get(
     '/groups/:id/marketplace.zip',

@@ -62,7 +62,7 @@ describe('navigationRegistry', () => {
     });
 
     expect(sections.map((s) => s.id)).toEqual(['workspace', 'capabilities', 'system']);
-    expect(sections[0].items.map((i) => i.id)).toEqual(['dashboard', 'servers', 'groups', 'market']);
+    expect(sections[0].items.map((i) => i.id)).toEqual(['dashboard', 'servers', 'endpoints', 'aggregates', 'market']);
     expect(sections[1].items.map((i) => i.id)).toEqual(['prompts', 'resources', 'skills']);
     expect(sections[2].items.map((i) => i.id)).toEqual([
       'users',
@@ -104,6 +104,7 @@ describe('navigationRegistry', () => {
       auditAvailable: true,
     });
     expect(userSections.map((s) => s.id)).toEqual(['workspace', 'capabilities', 'system']);
+    expect(userSections[0].items.map((i) => i.id)).toEqual(['dashboard', 'endpoints', 'aggregates', 'market']);
     expect(userSections[1].items.map((i) => i.id)).toEqual(['prompts', 'resources', 'skills']);
     expect(userSections[2].items.map((i) => i.id)).toEqual(['activity', 'settings']);
   });
@@ -127,7 +128,7 @@ describe('navigationRegistry', () => {
 
     // An ownership-scoped report still opens the page; the route gate decides
     // which rows the caller may act on.
-    expect(sections[0].items.map((i) => i.id)).toEqual(['dashboard', 'servers']);
+    expect(sections[0].items.map((i) => i.id)).toEqual(['dashboard', 'endpoints', 'aggregates']);
     expect(sections[1].items.map((i) => i.id)).toEqual(['skills']);
     expect(sections[2].items.map((i) => i.id)).toEqual(['activity', 'settings']);
 
@@ -148,7 +149,7 @@ describe('navigationRegistry', () => {
       auditAvailable: true,
     });
 
-    expect(sections[0].items.map((i) => i.id)).toEqual(['dashboard', 'servers', 'groups', 'market']);
+    expect(sections[0].items.map((i) => i.id)).toEqual(['dashboard', 'endpoints', 'aggregates', 'market']);
     expect(sections[1].items.map((i) => i.id)).toEqual(['prompts', 'resources']);
     expect(sections[2].items.map((i) => i.id)).toEqual(['settings']);
   });

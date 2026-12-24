@@ -837,7 +837,10 @@
     "capabilities": "能力",
     "system": "系统",
     "account": "账户",
-    "breadcrumb": "面包屑导航"
+    "breadcrumb": "面包屑导航",
+    "mcpRegistry": "MCP注册",
+    "mcpEndpoints": "MCP端点",
+    "mcpAggregates": "MCP聚合"
   },
   "header": {
     "github": "GitHub 仓库",
@@ -2420,5 +2423,15 @@
     "sandboxImage": "沙箱镜像",
     "cacheVolumes": "缓存卷",
     "persistentNote": "每个服务独立持久化卷"
+  },
+  "mcpSpace": {
+    "endpointsTitle": "MCP端点",
+    "aggregatesTitle": "MCP聚合",
+    "endpointsDesc": "单服务器接入地址（/mcp/single/…）。个人订阅开关决定它是否纳入你的默认聚合 /mcp/group/{{user}}/default。",
+    "aggregatesDesc": "这里只有你自己创建的个人组（owner = {{user}}），地址统一为 /mcp/group/{{user}}/<group>，不会修改任何全局组。",
+    "gotoAggregates": "前往 MCP聚合",
+    "newPersonalGroup": "新建个人分组",
+    "personalSwitchHint": "个人订阅只修改你个人的订阅集，不会启动或停止全局服务器进程；管理员在此处开关也仅作用于其个人身份。全局进程启停请由管理员在「MCP注册」中操作。",
+    "searchEndpointPlaceholder": "搜索服务器名称、标签…"
   }
 }

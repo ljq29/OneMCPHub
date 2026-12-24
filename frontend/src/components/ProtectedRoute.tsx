@@ -45,7 +45,11 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   }
 
   if (!auth.isAuthenticated) {
-    return <Navigate to={redirectPath} replace />;
+    const from =
+      typeof window !== 'undefined'
+        ? `${window.location.pathname}${window.location.search}`
+        : '/';
+    return <Navigate to={redirectPath} state={{ from }} replace />;
   }
 
   if (canAccess && !isAllowed(canAccess, auth.user, capabilities)) {
