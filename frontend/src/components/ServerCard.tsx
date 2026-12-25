@@ -33,7 +33,6 @@ import ResourceCard from '@/components/ui/ResourceCard';
 import DeleteDialog from '@/components/ui/DeleteDialog';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import CopyClientConfigDialog from '@/components/ui/CopyClientConfigDialog';
-import { MemoryBar } from '@/components/ServerResourceOverview';
 import EndpointCopyMenu from '@/components/ui/EndpointCopyMenu';
 import CopyTokenPickerDialog from '@/components/ui/CopyTokenPickerDialog';
 import ServerTokenConfigDialog from '@/components/ServerTokenConfigDialog';
@@ -210,17 +209,29 @@ const ServerCard = ({
   const [showMenu, setShowMenu] = useState(false);
   const [showErrorPopover, setShowErrorPopover] = useState(false);
   const [copiedError, setCopiedError] = useState(false);
+  const [showVersionPopover, setShowVersionPopover] = useState(false);
+  const [copiedSpecKey, setCopiedSpecKey] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const errorPopoverRef = useRef<HTMLDivElement>(null);
+  const versionPopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) setShowMenu(false);
       if (errorPopoverRef.current && !errorPopoverRef.current.contains(event.target as Node))
         setShowErrorPopover(false);
+      if (versionPopoverRef.current && !versionPopoverRef.current.contains(event.target as Node))
+        setShowVersionPopover(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowVersionPopover(false);
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   const totalTools = server.tools?.length || 0;
@@ -257,6 +268,34 @@ const ServerCard = ({
     server.config?.command === 'npx' || server.config?.command === 'uvx';
   const packageVersion = supportsReinstall ? server.packageVersion : undefined;
   const displayedVersion = packageVersion || server.version;
+  const isRemoteServer = Boolean(
+    server.config?.url ||
+      server.requestScoped ||
+      resource?.runtime === 'remote' ||
+      server.config?.type === 'streamable-http' ||
+      server.config?.type === 'sse' ||
+      server.config?.type === 'openapi' ||
+      server.config?.type === 'graphql',
+  );
+  const shortInstanceId = server.instanceId
+    ? server.instanceId.replace(/-/g, '').slice(0, 8)
+    : undefined;
+
+  const handleCopyInstanceId = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!server.instanceId) return;
+    const ok = await copyText(server.instanceId);
+    if (ok) showToast(t('common.copySuccess') || 'Copied', 'success');
+  };
+
+  const handleCopySpec = async (e: React.MouseEvent, value: string, key: string) => {
+    e.stopPropagation();
+    const ok = await copyText(value);
+    if (ok) {
+      setCopiedSpecKey(key);
+      window.setTimeout(() => setCopiedSpecKey((current) => (current === key ? null : current)), 1500);
+    }
+  };
   const supportsOAuthDisconnect = Boolean(server.config?.oauth?.identityMode !== 'personal' && server.oauth?.connected && onOAuthDisconnect);
 
   const handleToggle = async (nextEnabled: boolean) => {
@@ -722,6 +761,71 @@ const ServerCard = ({
           className="hub-server-card-row cursor-pointer px-4 py-3 transition-colors hover:bg-[var(--hub-surface-hover)]"
           onClick={() => setExpanded(!expanded)}
         >
+          {/* Runtime instance ID: stable on reload, regenerated on delete + re-add */}
+          <div className="hub-server-iid-cell">
+            <button
+              type="button"
+              className="hub-server-iid-btn"
+              onClick={handleCopyInstanceId}
+              title={`${t('server.instanceIdTitle', { defaultValue: '运行时实例 ID：页面刷新不变，删除后重新添加会重新生成。点击复制完整 ID' })}${server.instanceId ? `\n${server.instanceId}` : ''}`}
+              disabled={!server.instanceId}
+            >
+              {shortInstanceId ? `#${shortInstanceId}` : '—'}
+            </button>
+          </div>
+
+          {/* Fixed two-line CPU / memory slot: HTTP servers intentionally leave it blank */}
+          {isRemoteServer ? (
+            <div className="hub-server-usage-cell is-remote" aria-hidden="true" />
+          ) : resource ? (
+            (() => {
+              const memUsed = resource.memUsedMb !== undefined ? Math.round(resource.memUsedMb) : undefined;
+              const memLimit = resource.memLimitMb;
+              const hasMemLimit = typeof memLimit === 'number' && memLimit > 0;
+              const cpuText =
+                resource.cpuPct !== undefined
+                  ? `${Number(resource.cpuPct.toFixed(2))}%`
+                  : '—';
+              const cpuLabel = t('server.usageCpuLabel', { defaultValue: 'CPU' });
+              const memLabel = t('server.usageMemLabel', { defaultValue: '内存' });
+              const tip = hasMemLimit
+                ? t('server.resourcePillTitle', {
+                    defaultValue: '内存 {{used}} / {{limit}} MiB · CPU {{cpu}}% · 进程 {{pids}}',
+                    used: resource.memUsedMb,
+                    limit: memLimit,
+                    cpu: resource.cpuPct ?? '—',
+                    pids: resource.pids ?? '—',
+                  })
+                : t('server.resourcePillNoLimitTitle', {
+                    defaultValue: '进程 RSS {{used}} MiB · 无独立内存上限（与同一运行环境内其他服务共享）',
+                    used: resource.memUsedMb ?? '—',
+                  });
+              return (
+                <div className="hub-server-usage-cell" data-resource-server={server.name} title={tip}>
+                  <div className="hub-usage-line">
+                    <span className="hub-usage-k">{cpuLabel}</span>
+                    <span className="hub-usage-v">{cpuText}</span>
+                  </div>
+                  <div className="hub-usage-line">
+                    <span className="hub-usage-k">{memLabel}</span>
+                    <span className="hub-usage-v">{memUsed !== undefined ? `${memUsed} MiB` : '—'}</span>
+                  </div>
+                </div>
+              );
+            })()
+          ) : (
+            <div className="hub-server-usage-cell" aria-busy="true" data-resource-loading={server.name}>
+              <div className="hub-usage-line">
+                <span className="hub-usage-k">{t('server.usageCpuLabel', { defaultValue: 'CPU' })}</span>
+                <span className="hub-usage-skeleton" style={{ width: 30 }} />
+              </div>
+              <div className="hub-usage-line">
+                <span className="hub-usage-k">{t('server.usageMemLabel', { defaultValue: '内存' })}</span>
+                <span className="hub-usage-skeleton" style={{ width: 44 }} />
+              </div>
+            </div>
+          )}
+
           {/* Identity: status + name / alias / version / runtime mode */}
           <div className="hub-server-card-id min-w-0">
             <div className="hub-server-card-id-lead">
@@ -769,15 +873,190 @@ const ServerCard = ({
                 ) : (
                   <span className="hub-server-card-id-alias" aria-hidden="true" />
                 )}
-                <div className="hub-server-card-id-version">
-                  {displayedVersion && (
-                    <span
-                      className="hub-tag min-w-0"
-                      data-tip={`${t(packageVersion ? 'server.packageVersion' : 'server.reportedVersion')}: ${displayedVersion}`}
-                      style={{ fontSize: 11 }}
+                <div className="hub-server-card-id-version" style={{ position: 'relative' }}>
+                  {supportsReinstall ? (
+                    packageVersion ? (
+                      <button
+                        type="button"
+                        className={`hub-version-real-tag ${server.updateAvailable ? 'has-update' : ''} ${server.packageIsLatest ? '' : 'is-pinned'}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setShowVersionPopover((value) => !value);
+                        }}
+                        title={`${server.packageName || t('server.packageVersion')}: ${packageVersion}${server.packageIsLatest ? ' (latest)' : ''}${server.updateAvailable && server.latestVersion ? ` · ${t('server.updateAvailable')}: ${server.latestVersion}` : ''}`}
+                      >
+                        <span className="ver-num">v{packageVersion}</span>
+                        {server.updateAvailable && <span className="ver-up">↑</span>}
+                        {server.packageIsLatest && <span className="ver-latest">latest</span>}
+                      </button>
+                    ) : server.version ? (
+                      <button
+                        type="button"
+                        className="hub-tag min-w-0"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setShowVersionPopover((value) => !value);
+                        }}
+                        title={`${t('server.packageVersion')}: ${t('server.reportedWhileResolving', { defaultValue: '包版本探测中，当前显示服务端报告版本' })}`}
+                        style={{ fontSize: 11, cursor: 'pointer' }}
+                      >
+                        <span className="truncate">v{server.version}</span>
+                      </button>
+                    ) : null
+                  ) : (
+                    displayedVersion && (
+                      <span
+                        className="hub-tag min-w-0"
+                        title={`${t('server.reportedVersion')}: ${displayedVersion}`}
+                        style={{ fontSize: 11 }}
+                      >
+                        <span className="truncate">v{displayedVersion}</span>
+                      </span>
+                    )
+                  )}
+
+                  {supportsReinstall && showVersionPopover && (
+                    <div
+                      ref={versionPopoverRef}
+                      className="hub-server-version-popover hub-card"
+                      onClick={(e) => e.stopPropagation()}
+                      role="dialog"
+                      aria-label={server.packageName || server.name}
                     >
-                      <span className="truncate">v{displayedVersion}</span>
-                    </span>
+                      {(() => {
+                        const command = server.config?.command;
+                        const latestPinSpec =
+                          server.packageName && server.latestVersion
+                            ? command === 'uvx'
+                              ? `${server.packageName}==${server.latestVersion}`
+                              : `${server.packageName}@${server.latestVersion}`
+                            : undefined;
+                        const checkedAt = server.latestVersionCheckedAt
+                          ? new Date(server.latestVersionCheckedAt).toLocaleString()
+                          : '—';
+                        return (
+                          <>
+                            <div className="flex items-center justify-between gap-2 mb-2">
+                              <div className="min-w-0">
+                                <div className="font-semibold text-[13px] truncate" style={{ color: 'var(--hub-ink)' }}>
+                                  {server.packageName || server.name}
+                                </div>
+                                <div className="text-[11px]" style={{ color: 'var(--hub-ink-3)' }}>
+                                  {server.packageIsLatest
+                                    ? t('server.packageSpecLatest', { defaultValue: '跟踪 latest（未锁定版本）' })
+                                    : t('server.packageSpecPinned', { defaultValue: '已固定包版本' })}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                className="hub-icon-btn sm flex-shrink-0"
+                                onClick={() => setShowVersionPopover(false)}
+                                aria-label={t('app.closeButton')}
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+
+                            <div className="hub-version-detail-row">
+                              <span style={{ color: 'var(--hub-ink-3)' }}>{t('server.packageVersion')}</span>
+                              <span className="hub-mono" style={{ color: 'var(--hub-ink)' }}>
+                                {packageVersion ? `v${packageVersion}` : '—'}
+                                {server.packageVersionSource && (
+                                  <span style={{ color: 'var(--hub-ink-3)', fontSize: 10.5 }}>
+                                    {' '}
+                                    ({server.packageVersionSource === 'dist-info' ? 'Python dist-info' : 'package.json'})
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+                            <div className="hub-version-detail-row">
+                              <span style={{ color: 'var(--hub-ink-3)' }}>{t('server.reportedVersion')}</span>
+                              <span className="hub-mono truncate" title={server.version || ''}>
+                                {server.version || '—'}
+                              </span>
+                            </div>
+                            <div className="hub-version-detail-row">
+                              <span style={{ color: 'var(--hub-ink-3)' }}>{t('server.latestVersionLabel', { defaultValue: '源上最新版本' })}</span>
+                              <span className="hub-mono" style={{ color: server.updateAvailable ? 'var(--hub-warn)' : 'var(--hub-ok)' }}>
+                                {server.latestVersion || '—'}{' '}
+                                {server.latestVersion &&
+                                  (server.updateAvailable
+                                    ? `↑ ${t('server.updateAvailable')}`
+                                    : t('server.latestIsCurrent', { defaultValue: '当前已是最新' }))}
+                              </span>
+                            </div>
+                            <div className="hub-version-detail-row">
+                              <span style={{ color: 'var(--hub-ink-3)' }}>{t('server.latestCheckedAt', { defaultValue: '最近检查时间' })}</span>
+                              <span className="hub-mono">{checkedAt}</span>
+                            </div>
+                            <div className="text-[11px] mt-1.5 mb-2" style={{ color: 'var(--hub-ink-3)' }}>
+                              {t('server.latestCheckSchedule', { defaultValue: '每 1 小时串行检查一次并缓存' })}
+                              {server.instanceId ? ` · ID ${server.instanceId}` : ''}
+                            </div>
+
+                            {server.packagePinnedSpec && (
+                              <div className="hub-version-pin-box">
+                                <span className="hub-mono break-all">{server.packagePinnedSpec}</span>
+                                <button
+                                  type="button"
+                                  className="hub-btn text-[11px]"
+                                  onClick={(e) => handleCopySpec(e, server.packagePinnedSpec!, 'current')}
+                                >
+                                  {copiedSpecKey === 'current'
+                                    ? t('common.copied', { defaultValue: '已复制' })
+                                    : t('server.copySpec', { defaultValue: '复制包参数' })}
+                                </button>
+                              </div>
+                            )}
+                            {server.updateAvailable && latestPinSpec && latestPinSpec !== server.packagePinnedSpec && (
+                              <div className="hub-version-pin-box mt-1.5" style={{ borderColor: 'var(--hub-warn)' }}>
+                                <span className="hub-mono break-all">{latestPinSpec}</span>
+                                <button
+                                  type="button"
+                                  className="hub-btn text-[11px]"
+                                  onClick={(e) => handleCopySpec(e, latestPinSpec, 'latest')}
+                                >
+                                  {copiedSpecKey === 'latest'
+                                    ? t('common.copied', { defaultValue: '已复制' })
+                                    : t('server.copySpec', { defaultValue: '复制包参数' })}
+                                </button>
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap justify-end gap-2 mt-2.5">
+                              {canManage && onEdit && (
+                                <button
+                                  type="button"
+                                  className="hub-btn text-[11.5px]"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setShowVersionPopover(false);
+                                    onEdit(server, 'runtime');
+                                  }}
+                                >
+                                  {t('server.edit')}
+                                </button>
+                              )}
+                              {canManage && onReinstall && enabled && (
+                                <button
+                                  type="button"
+                                  className="hub-btn primary text-[11.5px]"
+                                  disabled={isReinstalling}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setShowVersionPopover(false);
+                                    setShowReinstallDialog(true);
+                                  }}
+                                >
+                                  <DownloadCloud size={12} />
+                                  {t('server.reinstallRefresh', { defaultValue: '重新安装 / 刷新缓存' })}
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        );
+                      })()}
+                    </div>
                   )}
                 </div>
                 <div className="hub-server-card-id-mode">
@@ -934,17 +1213,6 @@ const ServerCard = ({
                     )}
                   </div>
                 )}
-                {supportsReinstall && server.updateAvailable && server.latestVersion && (
-                  <div className="flex flex-wrap gap-1">
-                    <span
-                      className="hub-tag min-w-0"
-                      data-tip={`${t('server.updateAvailable')}: ${server.latestVersion}`}
-                      style={{ fontSize: 11, color: 'var(--hub-warn)' }}
-                    >
-                      <span className="truncate">↑ {server.latestVersion}</span>
-                    </span>
-                  </div>
-                )}
                 {isMcpApp && (
                   <div className="flex flex-wrap gap-1">
                     <span className="hub-tag accent flex-shrink-0" data-tip={t('server.mcpApp')}>
@@ -995,45 +1263,6 @@ const ServerCard = ({
                     {server.config.description}
                   </div>
                 )}
-                {resource && resource.runtime !== 'remote' && resource.memUsedMb !== undefined && (() => {
-                  const memUsed = Math.round(resource.memUsedMb);
-                  const memLimit = resource.memLimitMb;
-                  const hasMemLimit = typeof memLimit === 'number' && memLimit > 0;
-                  return (
-                    <div>
-                      <span
-                        className="inline-flex items-center gap-1.5 hub-mono text-[11px]"
-                        style={{ color: 'var(--hub-ink-3)' }}
-                        data-tip={
-                          hasMemLimit
-                            ? t('server.resourcePillTitle', {
-                                defaultValue: '内存 {{used}} / {{limit}} MiB · CPU {{cpu}}% · 进程 {{pids}}',
-                                used: resource.memUsedMb,
-                                limit: memLimit,
-                                cpu: resource.cpuPct ?? '—',
-                                pids: resource.pids ?? '—',
-                              })
-                            : t('server.resourcePillNoLimitTitle', {
-                                defaultValue: '进程 RSS {{used}} MiB · 无独立内存上限（与同一运行环境内其他服务共享）',
-                                used: memUsed,
-                              })
-                        }
-                      >
-                        {hasMemLimit && (
-                          <MemoryBar
-                            pct={(resource.memUsedMb / memLimit) * 100}
-                            width={48}
-                            tone={resource.memUsedMb / memLimit > 0.8 ? 'warn' : 'ok'}
-                          />
-                        )}
-                        <span style={{ color: 'var(--hub-ink-2)' }}>
-                          {hasMemLimit ? `${memUsed} / ${memLimit} MiB` : `${memUsed} MiB`}
-                        </span>
-                        {resource.cpuPct !== undefined && <span>· {resource.cpuPct}% CPU</span>}
-                      </span>
-                    </div>
-                  );
-                })()}
                 {getServerTagList(server).length > 0 && (
                   <div className="flex flex-wrap gap-1">
                     {getServerTagList(server).map((tag) => (

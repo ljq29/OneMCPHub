@@ -1044,4 +1044,77 @@ describe('mcpService initialize metadata', () => {
       'lazy-weather::forecast': { enabled: true, tags: ['forecast-v2'] },
     });
   });
+
+  it('exposes instanceId and runner package metadata on list entries', async () => {
+    mockFindAll.mockResolvedValue([
+      { name: 'pkg-runtime', type: 'stdio', command: 'uvx', args: ['markitdown-mcp'], enabled: true },
+    ]);
+    setServerInfosForTest([
+      {
+        name: 'pkg-runtime',
+        instanceId: 'fixed-runtime-instance-id',
+        status: 'connected',
+        error: null,
+        version: '',
+        packageVersion: '0.0.1a9',
+        packageVersionSource: 'dist-info',
+        packageName: 'markitdown-mcp',
+        packageIsLatest: true,
+        packagePinnedSpec: 'markitdown-mcp==0.0.1a9',
+        latestVersion: '0.0.1a9',
+        updateAvailable: false,
+        latestVersionCheckedAt: '2026-12-25T00:00:00.000Z',
+        tools: [],
+        prompts: [],
+        resources: [],
+        createTime: Date.now(),
+        config: { type: 'stdio', command: 'uvx', args: ['markitdown-mcp'] },
+      },
+    ]);
+    try {
+      const [row] = await getServersInfo();
+      expect(row.instanceId).toBe('fixed-runtime-instance-id');
+      expect(row.packageVersion).toBe('0.0.1a9');
+      expect(row.packageVersionSource).toBe('dist-info');
+      expect(row.packageName).toBe('markitdown-mcp');
+      expect(row.packageIsLatest).toBe(true);
+      expect(row.packagePinnedSpec).toBe('markitdown-mcp==0.0.1a9');
+      expect(row.latestVersionCheckedAt).toBe('2026-12-25T00:00:00.000Z');
+    } finally {
+      setServerInfosForTest([]);
+    }
+  });
+
+  it('keeps instanceId stable for the same runtime entry and changes it after re-creation', async () => {
+    mockFindAll.mockResolvedValue([
+      { name: 'stable', type: 'stdio', command: 'node', enabled: false },
+      { name: 'readded', type: 'stdio', command: 'node', enabled: false },
+    ]);
+    setServerInfosForTest([
+      { name: 'stable', status: 'disconnected', error: null, tools: [], prompts: [], resources: [], createTime: 1 },
+      { name: 'readded', status: 'disconnected', error: null, tools: [], prompts: [], resources: [], createTime: 2 },
+    ]);
+    try {
+      const before = await getServersInfo();
+      const again = await getServersInfo();
+      const beforeMap = Object.fromEntries(before.map((s) => [s.name, s.instanceId]));
+      const repeatMap = Object.fromEntries(again.map((s) => [s.name, s.instanceId]));
+      expect(beforeMap.stable).toBeTruthy();
+      expect(beforeMap.readded).toBeTruthy();
+      expect(beforeMap.stable).not.toBe(beforeMap.readded);
+      expect(beforeMap).toEqual(repeatMap);
+
+      setServerInfosForTest([
+        { name: 'stable', instanceId: beforeMap.stable, status: 'disconnected', error: null, tools: [], prompts: [], resources: [], createTime: 1 },
+        { name: 'readded', status: 'disconnected', error: null, tools: [], prompts: [], resources: [], createTime: 3 },
+      ]);
+      const afterMap = Object.fromEntries((await getServersInfo()).map((s) => [s.name, s.instanceId]));
+      expect(afterMap.stable).toBe(beforeMap.stable);
+      expect(afterMap.readded).toBeTruthy();
+      expect(afterMap.readded).not.toBe(beforeMap.readded);
+    } finally {
+      setServerInfosForTest([]);
+    }
+  });
+
 });

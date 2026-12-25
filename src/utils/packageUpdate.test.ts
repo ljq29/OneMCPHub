@@ -9,6 +9,8 @@ import {
   isNewerVersion,
   checkPackageUpdate,
   clearPackageUpdateCache,
+  runSerialTasks,
+  DEFAULT_UPDATE_TTL_MS,
 } from './packageUpdate.js';
 
 describe('parseNpmViewVersion', () => {
@@ -115,7 +117,7 @@ describe('checkPackageUpdate', () => {
       queryLatest,
     });
 
-    expect(result).toEqual({ latestVersion: '2.0.0', updateAvailable: true });
+    expect(result).toEqual({ latestVersion: '2.0.0', updateAvailable: true, checkedAt: expect.any(Number) });
     expect(queryLatest).toHaveBeenCalledWith('npx', 'cowsay', expect.anything());
   });
 
@@ -126,7 +128,7 @@ describe('checkPackageUpdate', () => {
       queryLatest,
     });
 
-    expect(result).toEqual({ latestVersion: '1.6.0', updateAvailable: false });
+    expect(result).toEqual({ latestVersion: '1.6.0', updateAvailable: false, checkedAt: expect.any(Number) });
   });
 
   it('resolves the package named by a uvx --from option', async () => {
@@ -202,7 +204,7 @@ describe('checkPackageUpdate', () => {
       queryLatest,
     });
 
-    expect(result).toEqual({ latestVersion: '1.5.0', updateAvailable: true });
+    expect(result).toEqual({ latestVersion: '1.5.0', updateAvailable: true, checkedAt: expect.any(Number) });
     expect(queryLatest).toHaveBeenCalledWith('uvx', 'cowsay', expect.anything());
   });
 
@@ -227,7 +229,7 @@ describe('checkPackageUpdate', () => {
     expect(queryLatest).toHaveBeenCalledTimes(2);
   });
 
-  it('limits concurrent registry queries', async () => {
+  it('runs registry queries strictly serially', async () => {
     let active = 0;
     let maxActive = 0;
     const queryLatest = jest.fn(async () => {
@@ -248,7 +250,7 @@ describe('checkPackageUpdate', () => {
     );
 
     expect(queryLatest).toHaveBeenCalledTimes(8);
-    expect(maxActive).toBeLessThanOrEqual(4);
+    expect(maxActive).toBe(1);
   });
 
   it('skips a package name that fails validation', async () => {
@@ -260,5 +262,43 @@ describe('checkPackageUpdate', () => {
 
     expect(result).toBeUndefined();
     expect(queryLatest).not.toHaveBeenCalled();
+  });
+});
+
+describe('1-hour latest cache and serial runner', () => {
+  it('uses a 1-hour default cache TTL and preserves checkedAt on cache hits', async () => {
+    expect(DEFAULT_UPDATE_TTL_MS).toBe(60 * 60 * 1000);
+    clearPackageUpdateCache();
+    const queryLatest = jest.fn(async () => '3.0.0');
+    const opts = { queryLatest };
+    const first = await checkPackageUpdate('uvx', ['markitdown-mcp'], '0.0.1a9', opts);
+    const second = await checkPackageUpdate('uvx', ['markitdown-mcp'], '0.0.1a9', opts);
+    expect(queryLatest).toHaveBeenCalledTimes(1);
+    expect(second?.checkedAt).toBe(first?.checkedAt);
+  });
+
+  it('orders PEP 440 prereleases and post releases', () => {
+    expect(isNewerVersion('0.0.1a10', '0.0.1a9')).toBe(true);
+    expect(isNewerVersion('0.0.1', '0.0.1a9')).toBe(true);
+    expect(isNewerVersion('0.0.1a9', '0.0.1')).toBe(false);
+    expect(isNewerVersion('0.0.1a10', '0.0.1rc1')).toBe(false);
+    expect(isNewerVersion('0.5.1.post20261210', '0.5.1.post20261209')).toBe(true);
+    expect(isNewerVersion('0.5.2', '0.5.1.post20261209')).toBe(true);
+  });
+
+  it('runSerialTasks awaits each worker before starting the next', async () => {
+    const order: string[] = [];
+    let active = 0;
+    let maxActive = 0;
+    await runSerialTasks([1, 2, 3], async (n) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      order.push(`start-${n}`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      order.push(`end-${n}`);
+      active -= 1;
+    });
+    expect(maxActive).toBe(1);
+    expect(order).toEqual(['start-1', 'end-1', 'start-2', 'end-2', 'start-3', 'end-3']);
   });
 });

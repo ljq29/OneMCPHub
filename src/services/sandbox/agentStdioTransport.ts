@@ -23,6 +23,18 @@ export interface AgentStdioTransportOptions {
   onLog?: (message: string, fields?: Record<string, unknown>) => void;
 }
 
+export interface AgentProcessSnapshot {
+  processId: string;
+  processKey?: string;
+  pid?: number;
+  rssMb?: number;
+  cpuPct?: number;
+  pids?: number;
+  packageName?: string;
+  packageVersion?: string;
+  packageVersionSource?: string;
+}
+
 export class AgentProcessStartError extends Error {
   constructor(
     message: string,
@@ -141,6 +153,26 @@ export class AgentStdioTransport implements Transport {
 
   get remoteProcessId(): string | undefined {
     return this.processId;
+  }
+
+  async getProcessSnapshot(): Promise<AgentProcessSnapshot | undefined> {
+    if (this.closed || !this.processId) return undefined;
+    try {
+      const { status, body } = await requestRaw(
+        this.options.baseUrl,
+        'GET',
+        '/v1/processes',
+        this.options.token,
+        undefined,
+        5_000,
+      );
+      if (status < 200 || status >= 300) return undefined;
+      const parsed = JSON.parse(body.toString('utf8')) as { processes?: AgentProcessSnapshot[] };
+      if (!Array.isArray(parsed.processes)) return undefined;
+      return parsed.processes.find((entry) => entry?.processId === this.processId);
+    } catch {
+      return undefined;
+    }
   }
 
   start(): Promise<void> {

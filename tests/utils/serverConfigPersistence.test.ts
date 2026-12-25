@@ -165,13 +165,30 @@ describe('normalizeServerConfigForPersistence', () => {
     // The config is typed as ServerConfig & those ServerInfo fields to honestly
     // express a client round-tripping the fetched config verbatim back into a save.
     const input: ServerConfig &
-      Pick<ServerInfo, 'packageVersion' | 'latestVersion' | 'updateAvailable'> = {
+      Pick<
+        ServerInfo,
+        | 'instanceId'
+        | 'packageVersion'
+        | 'packageVersionSource'
+        | 'packageName'
+        | 'packageIsLatest'
+        | 'packagePinnedSpec'
+        | 'latestVersion'
+        | 'updateAvailable'
+        | 'latestVersionCheckedAt'
+      > = {
       type: 'stdio',
       command: 'npx',
       args: ['-y', 'cowsay'],
+      instanceId: 'runtime-uuid',
       packageVersion: '1.6.0',
+      packageVersionSource: 'package-json',
+      packageName: 'cowsay',
+      packageIsLatest: true,
+      packagePinnedSpec: 'cowsay@1.6.0',
       latestVersion: '2.0.0',
       updateAvailable: true,
+      latestVersionCheckedAt: '2026-12-25T00:00:00.000Z',
     };
     const normalized = normalizeServerConfigForPersistence(input);
 
@@ -179,6 +196,16 @@ describe('normalizeServerConfigForPersistence', () => {
     expect(normalized).not.toHaveProperty('packageVersion');
     expect(normalized).not.toHaveProperty('latestVersion');
     expect(normalized).not.toHaveProperty('updateAvailable');
+    for (const key of [
+      'instanceId',
+      'packageVersionSource',
+      'packageName',
+      'packageIsLatest',
+      'packagePinnedSpec',
+      'latestVersionCheckedAt',
+    ]) {
+      expect(normalized).not.toHaveProperty(key);
+    }
   });
 
   it('preserves an explicitly enabled per-session client', () => {

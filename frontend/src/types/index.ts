@@ -416,6 +416,7 @@ export interface OpenAPISecurityConfig {
 // Server types
 export interface Server {
   name: string;
+  instanceId?: string;
   protocolVersion?: string;
   requestScoped?: boolean;
   sandboxed?: boolean;
@@ -435,8 +436,13 @@ export interface Server {
   // Resolved npx/uvx package version + registry update hint for stdio servers
   // (#1166). Runtime state at the top level, like `version`.
   packageVersion?: string;
+  packageVersionSource?: string;
+  packageName?: string;
+  packageIsLatest?: boolean;
+  packagePinnedSpec?: string;
   latestVersion?: string;
   updateAvailable?: boolean;
+  latestVersionCheckedAt?: string;
   oauth?: {
     identityMode?: 'shared' | 'personal';
     authorizationUrl?: string;

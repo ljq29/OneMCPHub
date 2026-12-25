@@ -965,9 +965,15 @@ export const normalizeServerConfigForPersistence = (config: ServerConfig): Serve
     else delete visibleValues[field];
   }
   if (config.visibleValues !== undefined) normalized.visibleValues = visibleValues;
+  delete (normalized as unknown as Record<string, unknown>).instanceId;
   delete (normalized as unknown as Record<string, unknown>).packageVersion;
+  delete (normalized as unknown as Record<string, unknown>).packageVersionSource;
+  delete (normalized as unknown as Record<string, unknown>).packageName;
+  delete (normalized as unknown as Record<string, unknown>).packageIsLatest;
+  delete (normalized as unknown as Record<string, unknown>).packagePinnedSpec;
   delete (normalized as unknown as Record<string, unknown>).latestVersion;
   delete (normalized as unknown as Record<string, unknown>).updateAvailable;
+  delete (normalized as unknown as Record<string, unknown>).latestVersionCheckedAt;
   // A DB simple-json NULL and an explicit `undefined` both mean "absent"; keep
   // the key out of the object so a DAO update cannot null the column.
   if (tools === undefined) delete (normalized as unknown as Record<string, unknown>).tools;

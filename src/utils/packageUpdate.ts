@@ -35,16 +35,17 @@ export interface PackageUpdateOptions {
 export interface PackageUpdateResult {
   latestVersion: string;
   updateAvailable: boolean;
+  checkedAt: number;
 }
 
-/** Default freshness window for registry lookups (6h). */
-export const DEFAULT_UPDATE_TTL_MS = 6 * 60 * 60 * 1000;
+/** Default freshness window for registry lookups (1h). */
+export const DEFAULT_UPDATE_TTL_MS = 60 * 60 * 1000;
 
 /** How long a failed lookup is remembered before being retried (15 min). */
 export const DEFAULT_FAILURE_TTL_MS = 15 * 60 * 1000;
 
-/** Maximum number of registry subprocesses running at once. */
-export const QUERY_CONCURRENCY_LIMIT = 4;
+/** Registry lookups run serially so scheduled latest sweeps never fan out into subprocess storms. */
+export const QUERY_CONCURRENCY_LIMIT = 1;
 
 /** Subprocess timeout: registry queries run out of band, so give them room. */
 const QUERY_TIMEOUT_MS = 30_000;
@@ -116,15 +117,37 @@ export const parseUvCompileVersion = (stdout: string, packageName: string): stri
 /**
  * Compare two versions for the "update available" hint.
  *
- * Only the numeric core is compared: pre-release (`1.0.0-rc.1`) and build
- * (`1.0.0+build`) suffixes are stripped, and a version whose core has a
- * non-numeric segment is treated as equal (conservative — never claim an
- * update when the comparison is ambiguous). A pre-release `latest` therefore
- * never outranks an installed stable with the same core.
+ * PEP 440 prerelease/post versions (`0.0.1a9` -> `0.0.1a10`, `0.0.1a9` -> `0.0.1`,
+ * `.post` releases) are ordered precisely. For other semver strings only the
+ * numeric core is compared: pre-release (`1.0.0-rc.1`) and build (`1.0.0+build`)
+ * suffixes are stripped so a prerelease never outranks an installed stable with
+ * the same core.
  */
 export const isNewerVersion = (latest: string, installed: string): boolean => {
+  const pep440 = /^(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+)|\.post(\d+))?$/;
   const stripV = (version: string): string =>
     version.startsWith('v') ? version.slice(1) : version;
+  const pepMatch = (version: string): RegExpMatchArray | null => pep440.exec(stripV(version));
+  const pepA = pepMatch(latest);
+  const pepB = pepMatch(installed);
+  if (pepA && pepB) {
+    const aCore = pepA[1].split('.').map(Number);
+    const bCore = pepB[1].split('.').map(Number);
+    const len = Math.max(aCore.length, bCore.length);
+    for (let i = 0; i < len; i++) {
+      const x = aCore[i] || 0, y = bCore[i] || 0;
+      if (x !== y) return x > y;
+    }
+    // stage: a=-3, b=-2, rc=-1, final=0, post=1
+    const stageRank = (m: RegExpMatchArray): number =>
+      m[4] !== undefined ? 1 : m[2] === undefined ? 0 : m[2] === 'rc' ? -1 : m[2] === 'b' ? -2 : -3;
+    const rA = stageRank(pepA);
+    const rB = stageRank(pepB);
+    if (rA !== rB) return rA > rB;
+    const nA = Number(pepA[3] ?? pepA[4] ?? 0);
+    const nB = Number(pepB[3] ?? pepB[4] ?? 0);
+    return nA > nB;
+  }
   const core = (version: string): string => stripV(version).split(/[-+]/)[0];
   const latestCore = core(latest);
   const installedCore = core(installed);
@@ -273,6 +296,7 @@ export const checkPackageUpdate = async (
       return {
         latestVersion: cached.version,
         updateAvailable: isNewerVersion(cached.version, installedVersion),
+        checkedAt: cached.checkedAt,
       };
     }
     latestCache.delete(key);
@@ -300,7 +324,17 @@ export const checkPackageUpdate = async (
   return {
     latestVersion,
     updateAvailable: isNewerVersion(latestVersion, installedVersion),
+    checkedAt: latestCache.get(key)?.checkedAt ?? Date.now(),
   };
+};
+
+export const runSerialTasks = async <T>(
+  items: readonly T[],
+  worker: (item: T) => Promise<void>,
+): Promise<void> => {
+  for (const item of items) {
+    await worker(item);
+  }
 };
 
 /** Drop all cached and in-flight lookups (test isolation; the cache is also self-pruning). */

@@ -285,8 +285,10 @@ import {
   injectRefreshFlag,
   clearRunnerCache,
   resolveRunnerPackageVersion,
+  resolveRunnerPackageSpec,
+  buildPinnedPackageSpec,
 } from '../utils/cacheUtils.js';
-import { checkPackageUpdate } from '../utils/packageUpdate.js';
+import { checkPackageUpdate, runSerialTasks } from '../utils/packageUpdate.js';
 
 const servers: { [sessionId: string]: Server } = {};
 
@@ -2525,7 +2527,11 @@ export const createTransportFromConfig = async (
             : createHash('sha256').update(JSON.stringify(conf.env ?? {})).digest('hex').slice(0, 32)
           : undefined;
         const expandedArgs = replaceEnvVars(conf.args ?? [], agentEnv) as string[];
-        const resolvedArgs = resolveCredentialArguments(conf, expandedArgs);
+        let resolvedArgs = resolveCredentialArguments(conf, expandedArgs);
+        if (pendingReinstalls.has(name)) {
+          resolvedArgs = injectRefreshFlag(conf.command, resolvedArgs);
+          pendingReinstalls.delete(name);
+        }
         const maxBufferSize = validateMaxBufferSize(conf.options?.maxBufferSize);
         const processKey = `srv:${name}|${principalHash ? principalHash.slice(0, 16) : 'shared'}`;
         const spawnBase = {
@@ -3405,6 +3411,7 @@ const initializeClientsForPass = async (
       if (expandedConf.type === 'graphql') {
         const serverInfo: ServerInfo = {
           name,
+          instanceId: existingServer?.instanceId ?? randomUUID(),
           owner: expandedConf.owner,
           visibility: expandedConf.visibility,
           sharedWithUserGroups: expandedConf.sharedWithUserGroups,
@@ -3513,6 +3520,7 @@ const initializeClientsForPass = async (
         // Create server info first and keep reference to it
         const serverInfo: ServerInfo = {
           name,
+          instanceId: existingServer?.instanceId ?? randomUUID(),
           owner: expandedConf.owner,
           visibility: expandedConf.visibility,
           sharedWithUserGroups: expandedConf.sharedWithUserGroups,
@@ -3681,6 +3689,7 @@ const initializeClientsForPass = async (
       // Create server info first and keep reference to it
       const serverInfo: ServerInfo = {
         name,
+        instanceId: existingServer?.instanceId ?? randomUUID(),
         owner: expandedConf.owner,
         visibility: expandedConf.visibility,
         sharedWithUserGroups: expandedConf.sharedWithUserGroups,
@@ -3821,7 +3830,7 @@ const initializeClientsForPass = async (
             info.version = serverVersion?.version;
             info.instructions = client.getInstructions?.();
             // Record the resolved npx/uvx package version backing this server.
-            applyResolvedPackageVersion(info, expandedConf);
+            void applyResolvedPackageVersion(info, expandedConf);
             const capabilities: ServerCapabilities | undefined = client.getServerCapabilities();
             logger.log('Server capabilities', JSON.stringify(capabilities));
 
@@ -4309,16 +4318,26 @@ export const getServersInfo = async (
     }),
   );
 
+  for (const info of presentedInfos) {
+    if (!info.instanceId) info.instanceId = randomUUID();
+  }
+
   const infos = presentedInfos
     .filter((info) => requestedServerNames.has(info.name)) // Only include requested servers
     .map(
       ({
         name,
+        instanceId,
         version,
         client,
         packageVersion,
+        packageVersionSource,
+        packageName,
+        packageIsLatest,
+        packagePinnedSpec,
         latestVersion,
         updateAvailable,
+        latestVersionCheckedAt,
         instructions,
         owner,
         visibility,
@@ -4387,6 +4406,7 @@ export const getServersInfo = async (
 
         return {
           name,
+          instanceId,
           version,
           recovery: enabled ? recovery : undefined,
           protocolVersion:
@@ -4414,8 +4434,13 @@ export const getServersInfo = async (
           // Runtime state, kept at the top level like `version` so it can never
           // be round-tripped into a persisted ServerConfig.
           ...(packageVersion ? { packageVersion } : {}),
+          ...(packageVersionSource ? { packageVersionSource } : {}),
+          ...(packageName ? { packageName } : {}),
+          ...(packageIsLatest !== undefined ? { packageIsLatest } : {}),
+          ...(packagePinnedSpec ? { packagePinnedSpec } : {}),
           ...(latestVersion ? { latestVersion } : {}),
           ...(updateAvailable !== undefined ? { updateAvailable } : {}),
+          ...(latestVersionCheckedAt ? { latestVersionCheckedAt } : {}),
           oauth:
             oauth || oauthConnected
               ? {
@@ -4587,69 +4612,97 @@ const reconnectServerInContext = async (
 };
 
 /**
- * Resolve the installed package version for an npx/uvx stdio server and record
- * it on the live ServerInfo, so the dashboard can answer "what version is
- * actually running" (see #1166). Also checks the configured registry for a
- * newer version and marks updateAvailable. Fire-and-forget: best-effort
- * display data — a resolution failure must never break or delay a connection.
- *
- * On any failure the runtime fields are cleared so the UI never shows a stale
- * version or a stale "update available" hint from an earlier, healthier check.
+ * Resolve the package version from the environment that actually runs the
+ * process: agent-hosted sandboxes and shared-pool runners report the version of
+ * their exact spawned process tree, while local stdio servers read the Hub's
+ * own runner cache. Latest specs are also checked serially against the registry
+ * with a 1-hour cache. Best-effort: failures never block MCP connections.
  */
-const applyResolvedPackageVersion = (
+const applyResolvedPackageVersion = async (
   info: ServerInfo,
   config: { command?: string; args?: string[] } | undefined,
-): void => {
+): Promise<void> => {
   const command = config?.command;
   if (!command || !supportsCacheRefresh(command)) return;
-  void (async () => {
-    try {
-      const args = config.args ?? [];
-      const version = await resolveRunnerPackageVersion(command, args);
-      if (!version) {
-        info.packageVersion = undefined;
-        info.latestVersion = undefined;
-        info.updateAvailable = undefined;
-        return;
-      }
-      info.packageVersion = version;
+  try {
+    const args = config?.args ?? [];
+    const spec = resolveRunnerPackageSpec(command, args);
+    if (spec) {
+      info.packageName = spec.packageName;
+      info.packageIsLatest = spec.isLatest;
+    }
 
-      const systemConfig = await getSystemConfigDao().get();
-      const update = await checkPackageUpdate(command, args, version, {
-        npmRegistry: systemConfig?.install?.npmRegistry,
-        pythonIndexUrl: systemConfig?.install?.pythonIndexUrl,
-      });
-      if (update?.latestVersion) {
-        info.latestVersion = update.latestVersion;
-        info.updateAvailable = update.updateAvailable;
-      } else {
-        // Registry unreachable or no metadata: hide the hint rather than keep
-        // a stale "update available" from a previous successful check.
-        info.latestVersion = undefined;
-        info.updateAvailable = undefined;
-      }
-    } catch (error) {
-      logger.warn(`Failed to resolve package update for ${info.name}`, { error });
+    const transport = info.transport as unknown as
+      | {
+          getProcessSnapshot?: () => Promise<
+            { packageVersion?: string; packageVersionSource?: string } | undefined
+          >;
+        }
+      | undefined;
+    const hasAgentProbe = typeof transport?.getProcessSnapshot === 'function';
+    let version: string | undefined;
+    let source: string | undefined;
+    if (hasAgentProbe) {
+      const snapshot = await transport!.getProcessSnapshot!();
+      version = snapshot?.packageVersion;
+      source = snapshot?.packageVersionSource;
+    } else {
+      version = await resolveRunnerPackageVersion(command, args);
+      source = version ? (command === 'uvx' ? 'dist-info' : 'package-json') : undefined;
+    }
+
+    // Never fall back to another container's cache: keep the last known package
+    // version on transient probe misses and retry on the next sweep.
+    if (!version) return;
+    info.packageVersion = version;
+    info.packageVersionSource = source;
+    if (spec) {
+      info.packagePinnedSpec = buildPinnedPackageSpec(command, spec.packageName, version);
+    }
+
+    const systemConfig = await getSystemConfigDao().get();
+    const update = await checkPackageUpdate(command, args, version, {
+      npmRegistry: systemConfig?.install?.npmRegistry,
+      pythonIndexUrl: systemConfig?.install?.pythonIndexUrl,
+    });
+    if (update?.latestVersion) {
+      info.latestVersion = update.latestVersion;
+      info.updateAvailable = update.updateAvailable;
+      info.latestVersionCheckedAt = new Date(update.checkedAt).toISOString();
+    } else {
       info.latestVersion = undefined;
       info.updateAvailable = undefined;
+      info.latestVersionCheckedAt = undefined;
     }
-  })();
+  } catch (error) {
+    logger.warn(`Failed to resolve package update for ${info.name}`, { error });
+  }
 };
 
-// Periodically refresh the "update available" flag for npx/uvx servers (#1166).
-// Each check respects the TTL cache inside checkPackageUpdate, so this only
-// re-queries packages whose last registry lookup has gone stale. The timer is
-// unref'd so it never keeps the process alive by itself.
-//
-// Note: personal-runtime servers (credential-template bindings) are not part of
-// `serverInfos` and are therefore not swept here — their flags refresh when a
-// new per-user connection is created in createPrincipalRuntime instead.
-const PACKAGE_UPDATE_SWEEP_MS = 6 * 60 * 60 * 1000;
-const packageUpdateSweepTimer = setInterval(() => {
-  for (const info of serverInfos) {
-    if (!info.config?.command) continue;
-    applyResolvedPackageVersion(info, info.config);
+const PACKAGE_UPDATE_SWEEP_MS = 60 * 60 * 1000;
+let packageSweepRunning = false;
+
+export const runPackageUpdateSweep = async (): Promise<void> => {
+  if (packageSweepRunning) return;
+  packageSweepRunning = true;
+  try {
+    const latestServers = serverInfos.filter(
+      (info) =>
+        info.status === 'connected' &&
+        Boolean(info.config?.command) &&
+        supportsCacheRefresh(info.config?.command ?? '') &&
+        resolveRunnerPackageSpec(info.config?.command ?? '', info.config?.args ?? [])?.isLatest,
+    );
+    await runSerialTasks(latestServers, async (info) => {
+      await applyResolvedPackageVersion(info, info.config);
+    });
+  } finally {
+    packageSweepRunning = false;
   }
+};
+
+const packageUpdateSweepTimer = setInterval(() => {
+  void runPackageUpdateSweep();
 }, PACKAGE_UPDATE_SWEEP_MS);
 packageUpdateSweepTimer.unref?.();
 
@@ -4687,12 +4740,18 @@ export const reinstallServer = async (serverName: string): Promise<void> => {
 
   try {
     const reinstallDecision = resolveSandboxDecision(serverConfig);
-    if (reinstallDecision.enabled && reinstallDecision.profile !== 'shared') {
-      // Containers mount a persistent /home/mcp volume, so Hub-local cache cleanup
-      // cannot reach their npx/uv caches. Drop the container and its home volume
-      // so the reconnect starts from a clean package cache.
-      await removeSandbox(serverName, { purgeHome: true });
-    } else if (!reinstallDecision.enabled) {
+    if (reinstallDecision.enabled) {
+      if (reinstallDecision.profile !== 'shared') {
+        // Containers mount a persistent /home/mcp volume, so Hub-local cache cleanup
+        // cannot reach their npx/uv caches. Drop the container and its home volume
+        // so the reconnect starts from a clean package cache.
+        await removeSandbox(serverName, { purgeHome: true });
+      } else if (command === 'uvx') {
+        // Shared pool homes are shared by other servers: never purge them. Inject
+        // uvx --refresh for the next spawn so the runner resolves the latest version.
+        pendingReinstalls.add(serverName);
+      }
+    } else {
       pendingReinstalls.add(serverName);
       // For npx, clear cache directory synchronously before reconnect.
       // For uvx, this is a no-op — refresh is handled via --refresh flag injection.
@@ -5659,6 +5718,7 @@ const createPrincipalRuntime = async (
 ): Promise<ServerInfo | undefined> => {
   const info: ServerInfo = {
     name,
+    instanceId: randomUUID(),
     requestScoped: credential !== undefined,
     principalUsername: scope?.username,
     owner: resolvedConfig.owner,
@@ -5839,7 +5899,7 @@ const createPrincipalRuntime = async (
       }
       if (!info.requestScoped) info.version = client.getServerVersion()?.version;
       // Record the resolved npx/uvx package version backing this server.
-      applyResolvedPackageVersion(info, resolvedConfig);
+      void applyResolvedPackageVersion(info, resolvedConfig);
       client.onclose = () => {
         info.status = 'disconnected';
       };

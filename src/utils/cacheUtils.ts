@@ -403,6 +403,41 @@ export const resolveUvxPackageSpec = (args: string[]): string | undefined => {
   return undefined;
 };
 
+export interface RunnerPackageSpec {
+  packageName: string;
+  isLatest: boolean;
+}
+
+export const resolveRunnerPackageSpec = (
+  command: string,
+  args: string[] = [],
+): RunnerPackageSpec | undefined => {
+  if (command === 'npx') {
+    const spec = resolveNpxPackageSpecs(args)[0];
+    if (!spec) return undefined;
+    const packageName = packageNameFromSpec(spec);
+    if (!packageName || !isValidPackageName(packageName)) return undefined;
+    const suffix = spec.slice(packageName.length);
+    const tag = suffix.startsWith('@') ? suffix.slice(1) : '';
+    return { packageName, isLatest: !tag || tag === 'latest' };
+  }
+  if (command === 'uvx') {
+    const spec = resolveUvxPackageSpec(args);
+    if (!spec) return undefined;
+    const packageName = uvxPackageNameFromSpec(spec);
+    if (!packageName || !isValidPackageName(packageName)) return undefined;
+    const hasExactPin = /==\s*[^\s=;]+/.test(spec);
+    return { packageName, isLatest: !hasExactPin };
+  }
+  return undefined;
+};
+
+export const buildPinnedPackageSpec = (
+  command: string,
+  packageName: string,
+  version: string,
+): string => (command === 'uvx' ? `${packageName}==${version}` : `${packageName}@${version}`);
+
 /**
  * PEP 503 name normalization, matching how pip/uv spell dist-info directories:
  * `mcp-server-fetch` and `mcp_server.fetch` both become `mcp_server_fetch`.

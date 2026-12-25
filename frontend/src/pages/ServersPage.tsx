@@ -30,6 +30,7 @@ import {
   type ServerRuntimeFilter,
 } from '@/utils/serverFilters';
 import { resolveDuplicateResponse } from '@/utils/serverDuplicate';
+import { SERVER_PAGE_SIZE_OPTIONS } from '@/utils/serverPageSize';
 import {
   buildTagFilterOptions,
   getServerTagOptions,
@@ -63,9 +64,9 @@ const ServersPage: React.FC = () => {
   } = useServerData({ refreshOnMount: true });
 
   const { serverCosts } = useCostData(serverCostRevision(allServers));
-  const { resources, refresh: refreshResources } = useServerResources();
-  const { nameSeparator, initialLoading } = useRuntimeSettings();
   const { auth } = useAuth();
+  const { resources, refresh: refreshResources } = useServerResources(15000, auth.user?.username);
+  const { nameSeparator, initialLoading } = useRuntimeSettings();
   useToolBaselines(
     allServers,
     nameSeparator,
@@ -476,8 +477,12 @@ const ServersPage: React.FC = () => {
         <>
           <div className="@container flex flex-col">
             <div className="hub-server-card-row hub-server-list-head" aria-hidden="true">
+              <span>{t('server.listColInstanceId', { defaultValue: '实例 ID' })}</span>
+              <span>{t('server.listColUsage', { defaultValue: 'CPU / 内存' })}</span>
               <div className="hub-server-list-head-lead">
-                <span className="hub-server-list-head-status">{t('server.status')}</span>
+                <span className="hub-server-list-head-status" style={{ marginLeft: 22 }}>
+                  {t('server.status')}
+                </span>
                 <div className="hub-server-list-head-grid">
                   <span>{t('server.listColName')}</span>
                   <span>{t('server.listColId')}</span>
@@ -541,12 +546,10 @@ const ServersPage: React.FC = () => {
                 disabled={isLoading}
                 size="sm"
                 style={{ width: 70 }}
-                options={[
-                  { value: '5', label: '5' },
-                  { value: '10', label: '10' },
-                  { value: '20', label: '20' },
-                  { value: '50', label: '50' },
-                ]}
+                options={SERVER_PAGE_SIZE_OPTIONS.map((n) => ({
+                  value: String(n),
+                  label: String(n),
+                }))}
               />
             </div>
           </div>

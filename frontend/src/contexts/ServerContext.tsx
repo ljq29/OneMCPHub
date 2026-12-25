@@ -7,24 +7,11 @@ import { subscribeToOAuthCallbacks } from '@/utils/oauthCallbackChannel';
 import { disconnectServerOAuth as disconnectServerOAuthRequest } from '@/services/serverOAuthService';
 import { apiDelete, apiGet, apiPost, apiPut } from '../utils/fetchInterceptor';
 import { useAuth } from './AuthContext';
-
-const SERVERS_PER_PAGE_KEY = 'mcphub_servers_per_page';
-const DEFAULT_SERVERS_PER_PAGE = 5;
-const VALID_PAGE_SIZES = new Set([5, 10, 20, 50]);
-
-const getInitialServersPerPage = (): number => {
-  if (typeof window === 'undefined') {
-    return DEFAULT_SERVERS_PER_PAGE;
-  }
-
-  const saved = window.localStorage.getItem(SERVERS_PER_PAGE_KEY);
-  if (!saved) {
-    return DEFAULT_SERVERS_PER_PAGE;
-  }
-
-  const parsed = Number(saved);
-  return VALID_PAGE_SIZES.has(parsed) ? parsed : DEFAULT_SERVERS_PER_PAGE;
-};
+import {
+  normalizeServerPageSize,
+  readInitialServersPerPage,
+  SERVERS_PER_PAGE_KEY,
+} from '@/utils/serverPageSize';
 
 // Context type definition
 interface ServerContextType {
@@ -63,7 +50,7 @@ export const ServerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [hasLoadedServers, setHasLoadedServers] = useState(false);
   const [fetchAttempts, setFetchAttempts] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
-  const [serversPerPage, setServersPerPage] = useState(getInitialServersPerPage);
+  const [serversPerPage, setServersPerPage] = useState(() => readInitialServersPerPage());
 
   // Schedule the next poll only after the current request completes.
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -374,7 +361,7 @@ export const ServerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Handle servers per page change
   const handleServersPerPageChange = useCallback((limit: number) => {
-    const normalizedLimit = VALID_PAGE_SIZES.has(limit) ? limit : DEFAULT_SERVERS_PER_PAGE;
+    const normalizedLimit = normalizeServerPageSize(limit);
 
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(SERVERS_PER_PAGE_KEY, String(normalizedLimit));

@@ -43,17 +43,24 @@ const formatLimitGiB = (mb: number): string => {
   return Number.isInteger(gib) ? gib.toFixed(0) : gib.toFixed(1);
 };
 
+const EMPTY_OVERVIEW: ServerResourceOverviewData = {
+  sandbox: { count: 0, running: 0, memUsedMb: 0, memLimitMb: 0, memPct: 0, cpuPct: 0, pids: 0 },
+  local: { count: 0, memUsedMb: null, memLimitMb: null, memPct: null, cpuPct: null, pids: null },
+  remote: { count: 0, online: 0, offline: 0 },
+  storage: {},
+};
+
 interface ServerResourceOverviewProps {
   overview: ServerResourceOverviewData | null;
 }
 
 const ServerResourceOverview: React.FC<ServerResourceOverviewProps> = ({ overview }) => {
   const { t } = useTranslation();
-  if (!overview) return null;
-  const { sandbox, local, remote, storage } = overview;
+  const isPlaceholder = !overview;
+  const { sandbox, local, remote, storage } = overview ?? EMPTY_OVERVIEW;
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-4" aria-busy={isPlaceholder}>
       <div className="hub-card p-3.5">
         <div className="flex items-center justify-between mb-1.5">
           <span className="text-[12px] font-medium inline-flex items-center gap-1.5" style={{ color: 'var(--hub-ink-2)' }}>
@@ -62,20 +69,21 @@ const ServerResourceOverview: React.FC<ServerResourceOverviewProps> = ({ overvie
           <span className="hub-tag accent" style={{ fontSize: 10.5 }}>{t('server.resourceOverviewContainerBadge', { defaultValue: '容器' })}</span>
         </div>
         <div className="flex items-baseline gap-1.5">
-          <span className="hub-mono hub-num text-[20px] font-semibold" style={{ color: 'var(--hub-ink)' }}>{sandbox.count}</span>
+          <span className="hub-mono hub-num text-[20px] font-semibold" style={{ color: 'var(--hub-ink)' }}>{isPlaceholder ? '—' : sandbox.count}</span>
           <span className="text-[12px]" style={{ color: 'var(--hub-ink-3)' }}>{t('resourceOverview.runningCount', { defaultValue: '个运行中' })}</span>
         </div>
         <div className="mt-2 text-[11.5px] hub-mono" style={{ color: 'var(--hub-ink-2)' }}>
           <div className="flex items-center justify-between gap-2">
             <span>
-              {t('resourceOverview.memory', { defaultValue: '内存' })} {formatGiB(sandbox.memUsedMb)} / {formatLimitGiB(sandbox.memLimitMb)} GiB
+              {t('resourceOverview.memory', { defaultValue: '内存' })}{' '}
+              {isPlaceholder ? '—' : `${formatGiB(sandbox.memUsedMb)} / ${formatLimitGiB(sandbox.memLimitMb)} GiB`}
             </span>
-            <span style={{ color: 'var(--hub-ink-3)' }}>{sandbox.memPct}%</span>
+            <span style={{ color: 'var(--hub-ink-3)' }}>{isPlaceholder ? '—' : `${sandbox.memPct}%`}</span>
           </div>
-          <div className="mt-1"><MemoryBar pct={sandbox.memPct} width={210} /></div>
+          <div className="mt-1"><MemoryBar pct={isPlaceholder ? 0 : sandbox.memPct} width={210} /></div>
           <div className="mt-1.5 flex items-center gap-3" style={{ color: 'var(--hub-ink-3)' }}>
-            <span><Cpu size={10} className="inline mr-1" />{sandbox.cpuPct}%</span>
-            <span>{t('resourceOverview.processes', { defaultValue: '进程' })} {sandbox.pids}</span>
+            <span><Cpu size={10} className="inline mr-1" />{isPlaceholder ? '—' : `${sandbox.cpuPct}%`}</span>
+            <span>{t('resourceOverview.processes', { defaultValue: '进程' })} {isPlaceholder ? '—' : sandbox.pids}</span>
           </div>
         </div>
       </div>
@@ -88,17 +96,16 @@ const ServerResourceOverview: React.FC<ServerResourceOverviewProps> = ({ overvie
           <span className="hub-tag muted" style={{ fontSize: 10.5 }}>{t('server.resourceOverviewLocalBadge', { defaultValue: '本机' })}</span>
         </div>
         <div className="flex items-baseline gap-1.5">
-          <span className="hub-mono hub-num text-[20px] font-semibold" style={{ color: 'var(--hub-ink)' }}>{local.count}</span>
+          <span className="hub-mono hub-num text-[20px] font-semibold" style={{ color: 'var(--hub-ink)' }}>{isPlaceholder ? '—' : local.count}</span>
           <span className="text-[12px]" style={{ color: 'var(--hub-ink-3)' }}>{t('resourceOverview.localCount', { defaultValue: '个本地服务' })}</span>
         </div>
         <div className="mt-2 text-[11.5px] hub-mono" style={{ color: 'var(--hub-ink-2)' }}>
           <div className="flex items-center justify-between gap-2">
             <span>
               {t('resourceOverview.hubContainer', { defaultValue: 'Hub 容器' })}{' '}
-              {local.memUsedMb !== null ? local.memUsedMb : '—'}
-              {local.memLimitMb !== null ? ` / ${local.memLimitMb}` : ''} MiB
+              {isPlaceholder ? '—' : `${local.memUsedMb !== null ? local.memUsedMb : '—'}${local.memLimitMb !== null ? ` / ${local.memLimitMb}` : ''} MiB`}
             </span>
-            {local.memPct !== null && <span style={{ color: 'var(--hub-ink-3)' }}>{local.memPct}%</span>}
+            {!isPlaceholder && local.memPct !== null && <span style={{ color: 'var(--hub-ink-3)' }}>{local.memPct}%</span>}
           </div>
           <div className="mt-1"><MemoryBar pct={local.memPct ?? 0} width={210} /></div>
           <div className="mt-1.5 flex items-center gap-3" style={{ color: 'var(--hub-ink-3)' }}>
@@ -118,14 +125,14 @@ const ServerResourceOverview: React.FC<ServerResourceOverviewProps> = ({ overvie
           </span>
         </div>
         <div className="flex items-baseline gap-1.5">
-          <span className="hub-mono hub-num text-[20px] font-semibold" style={{ color: 'var(--hub-ink)' }}>{remote.count}</span>
+          <span className="hub-mono hub-num text-[20px] font-semibold" style={{ color: 'var(--hub-ink)' }}>{isPlaceholder ? '—' : remote.count}</span>
           <span className="text-[12px]" style={{ color: 'var(--hub-ink-3)' }}>{t('resourceOverview.remoteCount', { defaultValue: '个远端服务' })}</span>
         </div>
         <div className="mt-2 text-[11.5px]" style={{ color: 'var(--hub-ink-3)' }}>
           <div>{t('resourceOverview.remoteNote', { defaultValue: '不占用本地容器 / 沙箱资源' })}</div>
           <div className="mt-1.5 flex items-center gap-3">
-            <span style={{ color: 'var(--hub-ok)' }}>{t('status.online', { defaultValue: '在线' })} {remote.online}</span>
-            <span style={{ color: 'var(--hub-err)' }}>{t('resourceOverview.retry', { defaultValue: '重试' })} {remote.offline}</span>
+            <span style={{ color: 'var(--hub-ok)' }}>{t('status.online', { defaultValue: '在线' })} {isPlaceholder ? '—' : remote.online}</span>
+            <span style={{ color: 'var(--hub-err)' }}>{t('resourceOverview.retry', { defaultValue: '重试' })} {isPlaceholder ? '—' : remote.offline}</span>
           </div>
         </div>
       </div>
@@ -138,14 +145,14 @@ const ServerResourceOverview: React.FC<ServerResourceOverviewProps> = ({ overvie
         </div>
         <div className="flex items-baseline gap-1.5">
           <span className="hub-mono hub-num text-[20px] font-semibold" style={{ color: 'var(--hub-ink)' }}>
-            {storage.imageGb !== undefined ? `${storage.imageGb} GB` : '—'}
+            {isPlaceholder ? '—' : storage.imageGb !== undefined ? `${storage.imageGb} GB` : '—'}
           </span>
           <span className="text-[12px]" style={{ color: 'var(--hub-ink-3)' }}>{t('resourceOverview.sandboxImage', { defaultValue: '沙箱镜像' })}</span>
         </div>
         <div className="mt-2 text-[11.5px] hub-mono" style={{ color: 'var(--hub-ink-2)' }}>
           <div>
             {t('resourceOverview.cacheVolumes', { defaultValue: '缓存卷' })}{' '}
-            {storage.volumesMb !== undefined ? `${storage.volumesMb} MB` : '—'}
+            {storage.volumesMb !== undefined && !isPlaceholder ? `${storage.volumesMb} MB` : '—'}
           </div>
           <div className="mt-1.5 flex items-center gap-2" style={{ color: 'var(--hub-ink-3)' }}>
             <HardDrive size={11} aria-hidden="true" /> {t('resourceOverview.persistentNote', { defaultValue: '每个服务独立持久化卷' })}

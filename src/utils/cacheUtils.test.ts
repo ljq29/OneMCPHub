@@ -16,6 +16,8 @@ import {
   resolveRunnerPackageVersion,
   resolveUvxPackageSpec,
   uvxPackageNameFromSpec,
+  resolveRunnerPackageSpec,
+  buildPinnedPackageSpec,
 } from './cacheUtils.js';
 
 describe('clearRunnerCache for npx', () => {
@@ -502,5 +504,37 @@ describe('clearRunnerCache for npx', () => {
         ).resolves.toBe('1.2');
       });
     });
+  });
+});
+
+describe('resolveRunnerPackageSpec and buildPinnedPackageSpec', () => {
+  it('marks bare uvx and bare/@latest npx specs as latest and extracts safe package names', () => {
+    expect(resolveRunnerPackageSpec('uvx', ['markitdown-mcp'])).toEqual({
+      packageName: 'markitdown-mcp',
+      isLatest: true,
+    });
+    expect(resolveRunnerPackageSpec('uvx', ['markitdown-mcp==0.0.1a9'])).toEqual({
+      packageName: 'markitdown-mcp',
+      isLatest: false,
+    });
+    expect(resolveRunnerPackageSpec('npx', ['@playwright/mcp@latest', '--headless'])).toEqual({
+      packageName: '@playwright/mcp',
+      isLatest: true,
+    });
+    expect(resolveRunnerPackageSpec('npx', ['-y', '@upstash/context7-mcp'])).toEqual({
+      packageName: '@upstash/context7-mcp',
+      isLatest: true,
+    });
+    expect(resolveRunnerPackageSpec('npx', ['cowsay@1.2.3'])).toEqual({
+      packageName: 'cowsay',
+      isLatest: false,
+    });
+  });
+
+  it('rejects invalid or non-runner package specs and formats pin specs per runner', () => {
+    expect(resolveRunnerPackageSpec('node', ['index.js'])).toBeUndefined();
+    expect(resolveRunnerPackageSpec('npx', ['--package', '--bad'])).toBeUndefined();
+    expect(buildPinnedPackageSpec('uvx', 'markitdown-mcp', '0.0.1a9')).toBe('markitdown-mcp==0.0.1a9');
+    expect(buildPinnedPackageSpec('npx', '@playwright/mcp', '0.0.88')).toBe('@playwright/mcp@0.0.88');
   });
 });

@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { sampleProcessTree, resolveRunnerTarget, probePackageVersion } = require('./processMetrics.cjs');
 
 const MAX_JSON_BODY = 2 * 1024 * 1024;
 const DEFAULT_MAX_STDIN_QUEUE = 16 * 1024 * 1024;
@@ -345,6 +346,8 @@ function createAgent(options = {}) {
       gid,
       uidClass,
       principalHash,
+      command,
+      args,
       createdAt: Date.now(),
       lastActivityAt: Date.now(),
       streams: new Set(),
@@ -418,16 +421,45 @@ function createAgent(options = {}) {
 
       if (req.method === 'GET' && pathname === '/v1/processes') {
         const list = [];
+        const now = Date.now();
         for (const p of processes.values()) {
           if (p.exited) continue;
+          const sample = sampleProcessTree(p.pid);
+          if (!p.lastCpuSample) {
+            p.lastCpuSample = { ticks: sample.cpuTicks, at: now };
+            p.lastCpuPct = 0;
+          } else if (now - p.lastCpuSample.at >= 500) {
+            const deltaSec = (now - p.lastCpuSample.at) / 1000;
+            const deltaTicks = sample.cpuTicks - p.lastCpuSample.ticks;
+            p.lastCpuPct = deltaTicks > 0 && deltaSec > 0
+              ? Math.round((deltaTicks / 100 / deltaSec) * 10000) / 100
+              : 0;
+            p.lastCpuSample = { ticks: sample.cpuTicks, at: now };
+          }
+          const target = resolveRunnerTarget(p.command, p.args);
+          const pkgFields = {};
+          if (target) {
+            if (!p.pkgVersionCache || p.pkgVersionCache.packageName !== target.packageName) {
+              const found = probePackageVersion(target, sample);
+              if (found) p.pkgVersionCache = { packageName: target.packageName, ...found };
+            }
+            if (p.pkgVersionCache?.version) {
+              pkgFields.packageName = target.packageName;
+              pkgFields.packageVersion = p.pkgVersionCache.version;
+              pkgFields.packageVersionSource = p.pkgVersionCache.source;
+            }
+          }
           list.push({
             processId: p.id,
             processKey: p.processKey,
             pid: p.pid,
             uid: p.uid,
             uidClass: p.uidClass,
-            rssMb: processTreeRssMb(p.pid),
+            rssMb: sample.rssMb,
+            cpuPct: p.lastCpuPct || 0,
+            pids: sample.pids,
             startedAt: p.createdAt,
+            ...pkgFields,
           });
         }
         return json(res, 200, { processes: list });

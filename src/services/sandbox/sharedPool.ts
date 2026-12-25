@@ -262,9 +262,17 @@ export const startSharedAgentTransport = async (params: {
   throw new Error('No healthy shared pool runner available');
 };
 
-let rssCache: { at: number; byServer: Record<string, number> } | null = null;
+export interface SharedPoolProcessMetrics {
+  memUsedMb: number;
+  cpuPct?: number;
+  pids?: number;
+}
 
-export const collectSharedPoolProcessRss = async (): Promise<Record<string, number>> => {
+let rssCache: { at: number; byServer: Record<string, SharedPoolProcessMetrics> } | null = null;
+
+export const collectSharedPoolProcessMetrics = async (): Promise<
+  Record<string, SharedPoolProcessMetrics>
+> => {
   if (rssCache && Date.now() - rssCache.at < 8_000) return rssCache.byServer;
   const token = getSharedPoolToken();
   if (!token) return {};
@@ -272,7 +280,7 @@ export const collectSharedPoolProcessRss = async (): Promise<Record<string, numb
     .list()
     .filter((r) => r.healthy && !r.draining)
     .slice(0, 8);
-  const byServer: Record<string, number> = {};
+  const byServer: Record<string, SharedPoolProcessMetrics> = {};
   await Promise.all(
     runners.map(
       (runner) =>
@@ -298,14 +306,35 @@ export const collectSharedPoolProcessRss = async (): Promise<Record<string, numb
               res.on('end', () => {
                 try {
                   const data = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-                    processes?: Array<{ processKey?: string; rssMb?: number }>;
+                    processes?: Array<{
+                      processKey?: string;
+                      rssMb?: number;
+                      cpuPct?: number;
+                      pids?: number;
+                    }>;
                   };
                   for (const p of data.processes || []) {
                     const key = p.processKey || '';
                     const serverName = key.startsWith('srv:') ? key.slice(4).split('|')[0] : '';
-                    if (serverName && typeof p.rssMb === 'number') {
-                      byServer[serverName] = Math.round(((byServer[serverName] || 0) + p.rssMb) * 10) / 10;
+                    if (!serverName) continue;
+                    if (
+                      typeof p.rssMb !== 'number' &&
+                      typeof p.cpuPct !== 'number' &&
+                      typeof p.pids !== 'number'
+                    ) {
+                      continue;
                     }
+                    const agg = byServer[serverName] ?? { memUsedMb: 0 };
+                    if (typeof p.rssMb === 'number') {
+                      agg.memUsedMb = Math.round((agg.memUsedMb + p.rssMb) * 10) / 10;
+                    }
+                    if (typeof p.cpuPct === 'number') {
+                      agg.cpuPct = Math.round(((agg.cpuPct ?? 0) + p.cpuPct) * 100) / 100;
+                    }
+                    if (typeof p.pids === 'number') {
+                      agg.pids = (agg.pids ?? 0) + p.pids;
+                    }
+                    byServer[serverName] = agg;
                   }
                 } catch { /* ignore */ }
                 resolve();
@@ -321,6 +350,11 @@ export const collectSharedPoolProcessRss = async (): Promise<Record<string, numb
   );
   rssCache = { at: Date.now(), byServer };
   return byServer;
+};
+
+export const collectSharedPoolProcessRss = async (): Promise<Record<string, number>> => {
+  const metrics = await collectSharedPoolProcessMetrics();
+  return Object.fromEntries(Object.entries(metrics).map(([name, value]) => [name, value.memUsedMb]));
 };
 
 export const waitForSharedPoolAvailable = async (timeoutMs = 12_000): Promise<boolean> => {

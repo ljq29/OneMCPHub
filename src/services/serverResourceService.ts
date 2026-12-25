@@ -4,7 +4,7 @@ import { logger } from '../utils/logger.js';
 import { getSandboxService } from './sandbox/sandboxManager.js';
 import { resolveSandboxSettings } from './sandbox/sandboxConfig.js';
 import { getLocalStdioProcesses } from './mcpService.js';
-import { collectSharedPoolProcessRss } from './sandbox/sharedPool.js';
+import { collectSharedPoolProcessMetrics } from './sandbox/sharedPool.js';
 
 export type ResourceRuntime = 'sandbox' | 'local' | 'remote' | 'shared';
 
@@ -314,9 +314,9 @@ const buildSnapshot = async (
   const localByServer = collectLocalProcessStats(localProcesses);
   const hubStats = readHubCgroupStats();
 
-  const sharedRss: Record<string, number> =
+  const sharedMetrics: Awaited<ReturnType<typeof collectSharedPoolProcessMetrics>> =
     servers.some((server) => server.runtime === 'shared')
-      ? await collectSharedPoolProcessRss().catch(() => ({}))
+      ? await collectSharedPoolProcessMetrics().catch(() => ({}))
       : {};
 
   const serverResources: Record<string, ServerResourceUsage> = {};
@@ -337,10 +337,16 @@ const buildSnapshot = async (
           : {}),
       };
     } else if (server.runtime === 'shared') {
-      const mem = sharedRss[server.name];
+      const metrics = sharedMetrics[server.name];
       serverResources[server.name] = {
         runtime: 'shared',
-        ...(mem !== undefined ? { memUsedMb: mem } : {}),
+        ...(metrics
+          ? {
+              memUsedMb: metrics.memUsedMb,
+              ...(metrics.cpuPct !== undefined ? { cpuPct: metrics.cpuPct } : {}),
+              ...(metrics.pids !== undefined ? { pids: metrics.pids } : {}),
+            }
+          : {}),
       };
     } else if (server.runtime === 'local') {
       const stat = localByServer.get(server.name);

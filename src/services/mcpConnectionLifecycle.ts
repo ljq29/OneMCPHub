@@ -32,7 +32,7 @@ interface OnDemandLifecycleDependencies {
     transport: Transport,
     options?: RequestOptions,
   ): Promise<void>;
-  applyResolvedPackageVersion(info: ServerInfo, config: ServerConfig): void;
+  applyResolvedPackageVersion(info: ServerInfo, config: ServerConfig): void | Promise<void>;
   isHubSelfConnection(client: Client): boolean;
   setupServerKeepAlive(info: ServerInfo, config: ServerConfig): void;
   updateServerToolsCache(info: ServerInfo, tools: Tool[]): void;
@@ -307,7 +307,7 @@ export const createOnDemandLifecycle = (dependencies: OnDemandLifecycleDependenc
       serverInfo.instructions = client.getInstructions?.();
       serverInfo.config = expandedConf;
       // Record the resolved npx/uvx package version backing this server.
-      applyResolvedPackageVersion(serverInfo, expandedConf);
+      void applyResolvedPackageVersion(serverInfo, expandedConf);
       serverInfo.status = 'connected';
       serverInfo.error = null;
       // A child that exits on its own puts the server back to sleep, so the next call starts a new one.

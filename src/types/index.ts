@@ -946,6 +946,8 @@ export interface OpenAPISecurityConfig {
 export interface ServerInfo {
   capabilityCache?: CapabilityCacheStatus;
   name: string; // Unique name of the server
+  /** Runtime-only instance ID: stable across page reloads, regenerated when the server is deleted and re-added. */
+  instanceId?: string;
   protocolVersion?: string; // Negotiated MCP protocol version for the current connection
   requestScoped?: boolean; // Upstream connections exist only during authorized requests
   sandboxed?: boolean; // Runtime/configured execution environment: any DinD/pool container vs Hub local
@@ -960,11 +962,16 @@ export interface ServerInfo {
   // Read from the runner's install cache (npm _npx / uv tool environments),
   // distinct from `version` which is what the server reports about itself.
   packageVersion?: string;
+  packageVersionSource?: 'package-json' | 'dist-info' | string;
+  packageName?: string;
+  packageIsLatest?: boolean;
+  packagePinnedSpec?: string;
   // Newest version the configured registry offers for this npx/uvx package
   // (see #1166). Only present once the registry has been queried.
   latestVersion?: string;
   // True when the registry has a newer version than the installed one.
   updateAvailable?: boolean;
+  latestVersionCheckedAt?: string;
   instructions?: string; // Upstream server instructions reported during MCP initialization
   owner?: string; // Owner of the server, defaults to 'admin' user
   visibility?: ServerVisibility; // Carried over from ServerConfig so dataService.filterData can apply #817 visibility rules at runtime.
