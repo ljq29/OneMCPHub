@@ -658,7 +658,7 @@ input[role='switch']:disabled + .hub-switch {
 .hub-server-list-head {
   --hub-iid-w: 96px;
   --hub-usage-w: 110px;
-  --hub-id-tracks: minmax(50px, 1.3fr) minmax(52px, 0.8fr) minmax(110px, 1.6fr) minmax(58px, 0.9fr);
+  --hub-id-tracks: minmax(50px, 1.12fr) minmax(52px, 0.72fr) minmax(126px, 1.85fr) minmax(58px, 0.85fr);
   --hub-id-status-w: 52px;
   --hub-id-gap: 7px;
   --hub-transport-w: 66px;

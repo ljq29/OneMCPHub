@@ -958,7 +958,7 @@ const ServerCard = ({
                             </div>
 
                             <div className="hub-version-detail-row">
-                              <span style={{ color: 'var(--hub-ink-3)' }}>{t('server.packageVersion')}</span>
+                              <span style={{ color: 'var(--hub-ink-3)' }} title={t('server.packageVersion')}>{t('server.listColVersion')}</span>
                               <span className="hub-mono" style={{ color: 'var(--hub-ink)' }}>
                                 {packageVersion ? `v${packageVersion}` : '—'}
                                 {server.packageVersionSource && (
